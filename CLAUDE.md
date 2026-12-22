@@ -188,7 +188,7 @@ evidence/                  schema.md(先讀)、candidates.json、rows.jsonl(未�
   Bayesian CCT/GCM **刻意未建**(沒有 sampler 就不掛那個名字)。304/46 tests
 - ✅ P13 bestOCR-bench 建立(2026-07-30,#33;spec `docs/superpowers/specs/
   2026-07-30-bestocr-bench.md` 先進 main):公共證據層 sibling repo
-  (`PsychQuant/bestOCR-bench`)——corpus(license-gated)/ measurements
+  (`bestLocalAI/bestOCR-bench`)——corpus(license-gated)/ measurements
   (**tier 只鑄 T2-community**)/ leaderboard / 提交 CI(hard rule 2 在
   gate 擋未知 estimand;adapter-backed 缺 `tool_version` 軟警告;3×MAD 軟
   離群)。schema.md **canonical home 留本 repo**,bench 放帶 banner 的

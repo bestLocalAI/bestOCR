@@ -15,8 +15,11 @@ NOTARY_PROFILE ?= che-mcps-notary
 
 .PHONY: build-release sign notarize release-signed
 
+# The native build system is named on purpose: from Swift 6.4 on, SwiftPM defaults
+# to one that compiles mlx-swift's .metal files, which needs Xcode's separately
+# downloaded Metal Toolchain. v0.10.0 was built with the native one too.
 build-release:
-	swift build -c release
+	swift build --build-system native -c release
 
 sign: build-release
 	@for b in $(BINARIES); do \

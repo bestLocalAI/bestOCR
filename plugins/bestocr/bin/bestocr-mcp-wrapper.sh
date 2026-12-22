@@ -18,7 +18,7 @@
 
 set -u
 
-REPO="PsychQuant/bestOCR"
+REPO="bestLocalAI/bestOCR"
 BINARY_NAME="bestocr-mcp"
 INSTALL_DIR="$HOME/bin"
 BINARY="$INSTALL_DIR/$BINARY_NAME"

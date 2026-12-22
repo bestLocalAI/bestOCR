@@ -70,7 +70,7 @@ gives an agent the **MCP server** (`bestocr-mcp`, a notarized binary
 auto-downloaded on first use):
 
 ```bash
-claude plugin marketplace add PsychQuant/bestOCR
+claude plugin marketplace add bestLocalAI/bestOCR
 claude plugin install bestocr@bestocr
 ```
 
@@ -154,10 +154,10 @@ docs/
 # Developer ID signed + Apple notarized so Gatekeeper is happy)
 mkdir -p ~/bin
 curl -sL -o ~/bin/bestocr \
-  https://github.com/PsychQuant/bestOCR/releases/latest/download/bestocr
+  https://github.com/bestLocalAI/bestOCR/releases/latest/download/bestocr
 chmod +x ~/bin/bestocr
 # verify against the .sha256 sidecar published with every release:
-curl -sL https://github.com/PsychQuant/bestOCR/releases/latest/download/bestocr.sha256
+curl -sL https://github.com/bestLocalAI/bestOCR/releases/latest/download/bestocr.sha256
 shasum -a 256 ~/bin/bestocr
 
 # Option B — build from source
