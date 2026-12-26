@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "bestocr",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "bestocr", targets: ["bestocr"]),
         .executable(name: "bestocr-mcp", targets: ["bestocr-mcp"]),
@@ -14,9 +14,7 @@ let package = Package(
         .package(url: "https://github.com/PsychQuant/ocr-swift.git", from: "0.2.1"),
         .package(url: "https://github.com/PsychQuant/pdf-to-latex-swift.git", from: "0.1.0"),
         // MCP surface — same SDK family as bestASR / the che-mcps servers
-        .package(
-            url: "https://github.com/modelcontextprotocol/swift-sdk.git",
-            .upToNextMinor(from: "0.12.0")),
+        .package(url: "https://github.com/PsychQuant/che-mcp-kit-swift.git", .upToNextMinor(from: "0.3.0")),
     ],
     targets: [
         .target(
@@ -37,7 +35,7 @@ let package = Package(
             name: "BestOCRMCPCore",
             dependencies: [
                 "BestOCRKit",
-                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
             ]
         ),
         .executableTarget(name: "bestocr-mcp", dependencies: ["BestOCRMCPCore"]),

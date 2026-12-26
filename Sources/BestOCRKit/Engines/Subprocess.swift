@@ -35,13 +35,16 @@ public enum Subprocess {
         let readGroup = DispatchGroup()
         // Drain both pipes concurrently so a chatty child never deadlocks on
         // a full pipe buffer before we observe termination.
+        // Each on a queue of its own: when every thread of the shared pool waits
+        // in this function, a block on a global queue never starts, and all of
+        // them wait forever.
         readGroup.enter()
-        DispatchQueue.global().async {
+        DispatchQueue(label: "bestocr.subprocess.stdout").async {
             outBox.set(outPipe.fileHandleForReading.readDataToEndOfFile())
             readGroup.leave()
         }
         readGroup.enter()
-        DispatchQueue.global().async {
+        DispatchQueue(label: "bestocr.subprocess.stderr").async {
             errBox.set(errPipe.fileHandleForReading.readDataToEndOfFile())
             readGroup.leave()
         }

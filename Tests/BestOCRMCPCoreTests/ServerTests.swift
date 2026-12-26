@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import BestOCRKit
 @testable import BestOCRMCPCore
-import MCP
+import CheMCPKit
 
 /// Stub engine local to this target (BestOCRKitTests' StubEngine is invisible here).
 struct MCPStubEngine: OCREngine {

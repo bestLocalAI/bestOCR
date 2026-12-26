@@ -164,6 +164,9 @@ shasum -a 256 ~/bin/bestocr
 swift build -c release   # binary at .build/release/bestocr
 ```
 
+The command line and the MCP server need **macOS 15 or later**. 0.11.0 is the last
+version for macOS 14.
+
 Building from source needs **Swift 6.3 or newer** — a transitive `mlx-swift`
 dependency declares that floor. If `swift build` fails with
 
