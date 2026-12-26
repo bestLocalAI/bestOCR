@@ -1,7 +1,7 @@
 import BestOCRKit
 import CoreGraphics
 import Foundation
-import MCP
+import CheMCPKit
 
 /// bestOCR's MCP surface (spec §7 Flow A; bestASR #80 pattern): a long-lived
 /// stdio server linking BestOCRKit directly. VLM warmth lives in the Ollama
@@ -35,10 +35,10 @@ public actor BestOCRMCPServer {
         )
     }
 
-    public func run() async throws {
+    /// Serves standard input and output until the input ends, and then ends the process.
+    public func run() async -> Never {
         await registerHandlers()
-        try await server.start(transport: StdioTransport())
-        await server.waitUntilCompleted()
+        await StdioServer.run(server)
     }
 
     // MARK: - Tools (internal so tests enumerate + cross-check dispatch)
@@ -361,10 +361,10 @@ public actor BestOCRMCPServer {
 
     func registerHandlers() async {
         let tools = Self.defineTools()
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: tools)
         }
-        await server.withMethodHandler(CallTool.self) { [weak self] params in
+        await server.setHandler(for: CallTool.self) { [weak self] params, _ in
             guard let self else {
                 return CallTool.Result(content: [.text("server unavailable")], isError: true)
             }
