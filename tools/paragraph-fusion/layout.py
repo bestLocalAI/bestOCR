@@ -2,6 +2,7 @@
 from bisect import bisect_right
 from collections import defaultdict
 import re
+from statistics import median
 
 HEADING_PT = 17
 MATH_SIGN = re.compile(r"[=∑∫≤≥≈]")
@@ -29,11 +30,14 @@ def remove_numbers(lines, width):
             run.append(a)
     return [a for a in lines if a not in removed],removed
 
-def _gutter(lines, width):
-    """Find repeated, independent row pairs separated by a common blank strip."""
-    body = [t for t in lines if t["kind"] == "text" and t["size"] < HEADING_PT]
-    if len(body) < 4:
-        return None
+def _paired_rows(left, right, width):
+    """Count independent vertical overlaps, including staggered baselines."""
+    if not left or not right:
+        return 0
+    start = min(t["box"][0] for t in right)
+    # A repeated margin annotation or a tiny word gap is not a second column.
+    if start > .72 * width or start - max(t["box"][2] for t in left) <= 8:
+        return 0
 
     def next_row(rows, i):
         # Several PDF text objects may share one baseline (e.g. a running head).
@@ -43,77 +47,116 @@ def _gutter(lines, width):
             i += 1
         return i
 
+    # A consolidated grid can be the only object beside a paragraph.
+    for side, opposite in ((left, right), (right, left)):
+        if len(side) == 1:
+            if side[0]["kind"] != "table":
+                return 0
+            box = side[0]["box"]
+            i = pairs = 0
+            while i < len(opposite) and pairs < 2:
+                _, y, _, b = opposite[i]["box"]
+                if y < box[3] and box[1] < b:
+                    pairs += 1
+                    i = next_row(opposite, i)
+                else:
+                    i += 1
+            return pairs
+
+    i = j = pairs = 0
+    while i < len(left) and j < len(right):
+        a, b = left[i]["box"], right[j]["box"]
+        if a[3] <= b[1]:
+            i += 1
+        elif b[3] <= a[1]:
+            j += 1
+        else:
+            pairs += 1
+            i = next_row(left, i)
+            j = next_row(right, j)
+    return pairs
+
+
+def _gutter(lines, width):
+    """Search the central third for the best-supported vertical gutter."""
+    body = [t for t in lines if t["size"] < HEADING_PT]
+
     def support(cut):
         left = [t for t in body if t["box"][2] < cut - 4]
         right = [t for t in body if t["box"][0] > cut + 4]
-        i = j = pairs = 0
-        while i < len(left) and j < len(right):
-            a, b = left[i], right[j]
-            delta = a["box"][1] - b["box"][1]
-            # Staggered baselines are common. Each line supports one pair at most.
-            if abs(delta) <= max(6, .85 * min(a["size"], b["size"])):
-                pairs += 1
-                i = next_row(left, i)
-                j = next_row(right, j)
-            elif delta < 0:
-                i += 1
-            else:
-                j += 1
+        pairs = _paired_rows(left, right, width)
         # Prefer a strip that also clears unpaired prose. A centred display
         # must not push the gutter aside just because it spans both columns.
-        prose = sum(not MATH_SIGN.search(t["text"]) for t in left + right)
+        prose = sum(t["kind"] == "text" and not MATH_SIGN.search(t["text"])
+                    for t in left + right)
         return pairs, prose, -abs(cut - width / 2), cut
 
-    # Bounded search in the central third, favouring the page centre on ties.
     candidates = (width * i / 120 for i in range(40, 81))
     pairs, _, _, cut = max(map(support, candidates))
-    return cut if pairs >= 2 else None
+    return cut if pairs >= 2 else width / 2
 
 
 def reading_order(lines, width):
     """Split at spanning objects. Keep column-local structures in reading order."""
-    ordered = sorted(lines, key=lambda t: (t["box"][1], t["box"][0]))
-    cut = _gutter(ordered, width)
-    if cut is None:
-        return ordered, False
-
-    result = []
+    by_y = sorted(lines, key=lambda t: (t["box"][1], t["box"][0]))
+    cut = _gutter(by_y, width)
+    result, band = [], []
     columns = False
+    band_id = 0
 
-    def append_band(band):
-        nonlocal columns
+    def emit(rows, side=None):
+        for t in rows:
+            t.update(band=band_id, column=side, reading_index=len(result))
+            if side is not None:
+                t["column_bounds"] = (0, cut) if side == 0 else (cut, width)
+            result.append(t)
+
+    def flush():
+        nonlocal columns, band_id
+        if not band:
+            return
         left = [t for t in band if t["box"][0] < cut]
         right = [t for t in band if t["box"][0] >= cut]
-        if not left or not right:
-            result.extend(band)
-            return
-        top = max(left[0]["box"][1], right[0]["box"][1])
-        bottom = min(max(t["box"][3] for t in rows) for rows in (left, right))
-        if top >= bottom:
-            result.extend(band)
-            return
-        columns = True
-        # Short outer headings may not physically cross the gutter.
-        first = max((i+1 for i, t in enumerate(band)
-                     if t["size"] >= HEADING_PT and t["box"][3] < top), default=0)
-        last = next((i for i, t in enumerate(band)
-                     if t["size"] >= HEADING_PT and t["box"][1] > bottom), len(band))
-        result.extend(band[:first])
-        body = band[first:last]
-        for t in body:
-            t["column"] = int(t["box"][0] >= cut)
-            t["column_bounds"] = (0, cut) if t["column"] == 0 else (cut, width)
-        result.extend(sorted(body, key=lambda t: t["column"]))
-        result.extend(band[last:])
+        if _paired_rows(left, right, width) >= 2:
+            columns = True
+            # Short outer headings may not physically cross the gutter.
+            top = max(left[0]["box"][1], right[0]["box"][1])
+            end = min(max(t["box"][3] for t in rows) for rows in (left, right))
+            first = max((i+1 for i, t in enumerate(band)
+                         if t["size"] >= HEADING_PT and t["box"][3] < top), default=0)
+            last = next((i for i, t in enumerate(band)
+                         if t["size"] >= HEADING_PT and t["box"][1] > end), len(band))
+            emit(band[:first])
+            body = band[first:last]
+            emit((t for t in body if t["box"][0] < cut), 0)
+            emit((t for t in body if t["box"][0] >= cut), 1)
+            emit(band[last:])
+        else:
+            emit(band)
+        band_id += 1
+        band.clear()
 
-    start = 0
-    for i, line in enumerate(ordered):
-        x, _, r, _ = line["box"]
-        if x < cut < r:
-            append_band(ordered[start:i])
-            result.append(line)
-            start = i + 1
-    append_band(ordered[start:])
+    sizes = [t["size"] for t in lines if t["kind"] == "text" and t["size"] > 0]
+    body_size = median(sizes) if sizes else 11
+    bottom = 0
+    for i, t in enumerate(by_y):
+        x, y, r, b = t["box"]
+        # Small footnotes below a band must follow both columns. A heading
+        # with neighbouring prose on either side may be local to one column.
+        if (t["kind"] == "text" and t["size"] < .9 * body_size
+                and y - bottom > 2 * body_size):
+            flush()
+        next_y = by_y[i + 1]["box"][1] if i + 1 < len(by_y) else float("inf")
+        heading = (t["kind"] == "text" and t["size"] >= max(HEADING_PT, 1.3 * body_size)
+                   and min(y - bottom, next_y - b) > body_size)
+        if x < cut < r or heading:
+            flush()
+            emit([t])
+            band_id += 1
+        else:
+            band.append(t)
+        bottom = max(bottom, b)
+    flush()
     return result, columns
 
 
@@ -134,11 +177,10 @@ def group(lines):
     for g in blocks:
         item = dict(kind=g[0]["kind"], text="\n".join(t["text"] for t in g),
                     refs=[t["id"] for t in g])
-        if item["kind"] == "table":
-            for key in ("cells", "table_issue"):
-                if key in g[0]:
-                    item[key] = g[0][key]
-        if "column" in g[0]:
+        for key in ("cells", "table_issue", "unverifiable"):
+            if key in g[0]:
+                item[key] = g[0][key]
+        if g[0].get("column") is not None:
             item["column"] = g[0]["column"]
         if item["kind"] == "text" and g[0]["size"] >= HEADING_PT:
             item["heading"] = True
@@ -147,7 +189,7 @@ def group(lines):
         result.append(item)
     return result
 
-def fractions(lines,drawings):
+def fractions(lines,drawings,width):
     """Single fraction rule with one numerator, denominator and left-hand side."""
     objects=[]
     for drawing in drawings:
@@ -156,7 +198,7 @@ def fractions(lines,drawings):
         _,p,q=drawing["items"][0]
         x,r=sorted((p.x,q.x))
         y=p.y
-        if abs(q.y-y)>0.5 or not 16<r-x<180:
+        if abs(q.y-y)>0.5 or not 16<r-x<min(180,width):
             continue
         cells=[t for t in lines if x-2<=t["box"][0] and t["box"][2]<=r+2
                and abs((t["box"][1]+t["box"][3])/2-y)<25]
@@ -289,6 +331,7 @@ def extract(page):
     seen = {}
     overprints = {}
     conflict = False
+    conflict_ids = set()
     unique = []
     for line in lines:
         location = (tuple(line["box"]), line["size"])
@@ -298,6 +341,8 @@ def extract(page):
             continue
         if at_location:
             conflict = True
+            conflict_ids.update(at_location.values())
+            conflict_ids.add(line["id"])
         at_location[line["text"]] = line["id"]
         unique.append(line)
     lines = unique
@@ -312,23 +357,22 @@ def extract(page):
             if not cells:
                 continue
             lines=[l for l in lines if l not in cells]
+            if any(c["id"] in conflict_ids for c in cells):
+                # Some table extractors can concatenate overlaid alternative
+                # values (39 and 31 -> 391). Keep the individual lines instead.
+                cells.sort(key=lambda c: (c["box"][1], c["box"][0]))
+                tables.append(dict(id=f"t{len(tables)}", kind="table", box=list(rect), size=0,
+                                   text="\n".join(c["text"] for c in cells),
+                                   members=[c["id"] for c in cells], unverifiable=True))
+                continue
             evidence = table_evidence(table, cells)
             rows = evidence["cells"]
             tables.append(dict(id=f"t{len(tables)}",kind="table",box=list(rect),size=0,
                                text="\n".join(" | ".join(v or "" for v in row) for row in rows),
                                members=[c["id"] for c in cells], **evidence))
-    lines,ratios=fractions(lines,drawings)
+    lines,ratios=fractions(lines,drawings,width)
     lines,removed=remove_numbers(lines,width)
     ordered,cols=reading_order(lines+tables+ratios,width)
-    if cols:
-        # Propagate the inferred side through composite refs, without replacing
-        # the original text or kind of any of the underlying PDF lines.
-        sides = {ref: t["column"] for t in ordered if "column" in t
-                 for ref in t.get("members", [t["id"]])}
-        for t in original:
-            source = overprints.get(t["id"], t["id"])
-            if source in sides:
-                t["column"] = sides[source]
     for t in lines:
         # Measure display alignment against the local column, not the page.
         # An ordinary sentence with a p-value should remain eligible for word alignment.
@@ -339,12 +383,21 @@ def extract(page):
         left, right = t.get("column_bounds", (0, width))
         centered = abs((x+r)/2 - (left+right)/2) < .17 * (right-left)
         prose = re.search(r"[^\W\d_]{3,}\s+[^\W\d_]{3,}", text)
-        if not prose and (centered or re.search(r"[∑∫]", text)):
+        if not prose and (centered or re.search(r"[∑∫]", text)
+                          or re.fullmatch(r"[^\W\d_](_\w+)?\s*[=≤≥≈]\s*(?:[^.!?]|\.(?=\d))+",text)):
             t["kind"] = "math"
     for t in lines:
         # A raised footnote attached to a word is insufficient evidence of math.
         if t["kind"] == "text" and not re.search(r"(?<!\w)[a-zA-Zα-ωΑ-Ω][_^]", t.get("fingerprint","")):
             t.pop("fingerprint", None)
+    # Audit original lines, including the pieces consumed by a table or fraction.
+    by_id={t["id"]:t for t in original}
+    for block in ordered:
+        for ref in block.get("members", [block["id"]]):
+            by_id[ref].update({k:block[k] for k in ("band", "column", "reading_index")})
+    for ref, original_ref in overprints.items():
+        by_id[ref].update({k:by_id[original_ref][k] for k in ("band", "column", "reading_index")
+                           if k in by_id[original_ref]})
     signals=sorted({t["kind"] for t in ordered if t["kind"]!="text"})
     if cols:
         signals.append("columns")

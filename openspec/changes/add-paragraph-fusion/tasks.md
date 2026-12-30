@@ -3,8 +3,11 @@
 - [x] 實跑 Tesseract 與 Poppler，輸出分組編輯率和複核頁碼。
 - [x] 完成 Local recognition 的 Swift 橋接、命令列入口與本機 oMLX 評測工具。
 - [x] 在 macOS 執行 Swift 橋接測試與八頁 CLI 煙霧測試。
-- [ ] 以可使用 Metal 的本機 oMLX 環境比較 GLM-OCR 與 OvisOCR2 的實際辨識結果。
 - [x] 以錯開的雙欄和欄內結構測試 Column reading order，驗證各欄連續且跨欄區段不互換。
 - [x] 實作 Paragraph match evidence，測試反向欄序、跨欄續句、短段落衝突與來源完整性。
 - [x] 以行內及展示式測試 Formula verification，核對分數、控制字與上下標的作用範圍。
 - [x] 實作 Table cell evidence，逐格核對 PDF 格線、原始行與轉錄，測試換行、豎線、空白格及數字遺失。
+- [x] 以第二份合成 PDF 和真值測試 Protect uncertain token and structure alignments，核對拆併字詞、行號與段界。
+- [x] 比對兩組固定轉錄與實際 Tesseract 輸出，分別計算結構與段落順序。
+- [x] 用 Swift/Foundation 驗證非連續頁碼、重繪文字、來源完整性及引擎條件。
+- [ ] 以可使用 Metal 的本機 oMLX 環境比較 GLM-OCR 與 OvisOCR2 的實際辨識結果。

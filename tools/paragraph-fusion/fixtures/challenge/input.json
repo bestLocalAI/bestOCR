@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "per_page_routes": {
+    "1": "text_direct",
+    "2": "render_suspect_pages",
+    "3": "render_suspect_pages",
+    "4": "render_suspect_pages",
+    "5": "ocr_full"
+  },
+  "ocr": {
+    "1": {
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-2",
+      "quant": "none",
+      "dpi": 200,
+      "degenerate": false,
+      "text": "Contrasts across two independent cohorts\n\nThe first cohort se1ected a response. Counts are shown below.\n\n| Option | Count |\n| --- | --- |\n| Early | 21 |\n| Late | 18 |\n\nThe total was checked twice.\n\nThe second cohort used parallel items. The model included a constant.\n\n$$z = 3x + 2$$\n\nWe held the other terms fixed.\n\nBoth cohorts used the same instructions and completed the study in the same week.\n\nA second coder reviewed the records. The labels were retained.\n\nThe validation sample was independent. No cutoff was changed."
+    },
+    "2": {
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-2",
+      "quant": "none",
+      "dpi": 200,
+      "degenerate": false,
+      "text": "Protocol deviations\n\nThe assess ment was completed on the same day.\n\nThe samplesize was fixed before data collection.\n\nWe use $x_i$ for a score after the assess ment ended."
+    },
+    "3": {
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-2",
+      "quant": "none",
+      "dpi": 200,
+      "degenerate": false,
+      "text": "Sensitivity to missing observations\n\nThe replication did detect a change in the primary outcome.\n\nThe adjusted contrast is given below.\n\n$$q = 12 + 3$$\n\n| Stage | Count |\n| --- | --- |\n| Initial | 36 |\n| Repeat | 23 |\n\nThe same scale was used for every participant.\n\nA third trial was conducted."
+    },
+    "4": {
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-2",
+      "quant": "none",
+      "dpi": 200,
+      "degenerate": false,
+      "text": "Item 01 was scored. Item 02 was scored. Item 03 was scored. Item 04 was scored. Item 05 was scored. Item 06 was scored.\n\nItem 07 was scored. Item 08 was scored. Item 09 was scored. Item 10 was scored. Item 11 was scored. Item 12 was scored.\n\nItem 13 was scored. Item 14 was scored. Item 15 was scored. Item 16 was scored. Item 17 was scored. Item 18 was scored.\n\nItem 19 was scored. Item 20 was scored. Item 21 was scored. Item 22 was scored. Item 23 was scored. Item 24 was scored.\n\nItem 25 was scored. Item 26 was scored. Item 27 was scored. Item 28 was scored. Item 29 was scored. Item 30 was scored.\n\nItem 31 was scored. Item 32 was scored. Item 33 was scored. Item 34 was scored. Item 35 was scored. Item 36 was scored.\n\nItem 37 was scored. Item 38 was scored. Item 39 was scored. Item 40 was scored. Item 41 was scored. Item 42 was scored.\n\nItem 43 was scored. Item 44 was scored. Item 45 was scored. Item 46 was scored. Item 47 was scored. Item 48 was scored."
+    }
+  }
+}

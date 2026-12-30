@@ -81,3 +81,27 @@ The worker SHALL use native ruled cell boundaries to compare the full grid and r
 
 - **WHEN** a merged position appears as a blank, a script loses its position or the table reader disagrees with its assigned source lines
 - **THEN** keep the native table for review, retain both readings on a text mismatch and exclude unverified OCR
+
+### Requirement: Protect uncertain token and structure alignments
+
+The worker SHALL preserve native text on tied assignments or actual token loss. A plain-text witness SHALL be distinguished from original OCR markup.
+
+#### Scenario: Incompatible granularity
+
+- **WHEN** one native group of 48 numbered physical lines is paired with eight exact paragraphs
+- **THEN** the seven supported paragraph boundaries are projected once, without adding words or retaining margin line numbers
+
+#### Scenario: Evidence from a different position
+
+- **WHEN** a compound word or an inline expression is repeated in another position
+- **THEN** a match elsewhere must not authorize changing the current occurrence
+
+#### Scenario: Conflicting cells or symbols
+
+- **WHEN** an OCR table has a changed count, a sign differs, or two different native values overlap
+- **THEN** the affected structure is not accepted and the review record preserves the original evidence
+
+#### Scenario: Noncontiguous selection
+
+- **WHEN** the caller explicitly selects original pages 4 and 2
+- **THEN** only pages 2 and 4 are delivered in document order, and an incomplete selection fails before recognition

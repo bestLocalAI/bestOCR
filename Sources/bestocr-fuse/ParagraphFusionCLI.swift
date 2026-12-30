@@ -70,11 +70,23 @@ private struct Worker: Sendable {
             let data = try await call("local_ocr.py", [pdf.path, String(page), backend],
                                       allowKey: backend != "tesseract")
             let r = try JSONDecoder().decode(RawReceipt.self, from: data)
+            // A mismatched local engine is a protocol error, not an invitation to
+            // relabel the response as the selected backend or silently retry it.
+            switch (backend, r.platform, r.engine) {
+            case ("tesseract", "tesseract", "tesseract"),
+                 ("glm", "omlx", "vlm.glm-ocr"),
+                 ("ovis", "omlx", "vlm.ovisocr2"):
+                break
+            default:
+                throw Bridge.Failure.invalidReceipt
+            }
             return try Bridge.Receipt(engine: r.engine, platform: r.platform,
                                       model: r.model, runtime: r.runtime, quant: r.quant,
                                       dpi: r.dpi, text: r.text, degenerate: r.degenerate)
         } catch is CancellationError {
             throw CancellationError()
+        } catch Bridge.Failure.invalidReceipt {
+            throw Bridge.Failure.invalidReceipt
         } catch {
             FileHandle.standardError.write(Data("Page \(page): local OCR unavailable\n".utf8))
             return nil
@@ -99,14 +111,25 @@ struct ParagraphFusionCLI {
         }
     }
 
+    static func selectedPages(_ value: String) throws -> [Int] {
+        let pages = try value.split(separator: ",", omittingEmptySubsequences: false).map { token in
+            guard let page = Int(token), page > 0, String(page) == token else { throw FusionError.usage }
+            return page
+        }
+        guard !pages.isEmpty, Set(pages).count == pages.count else { throw FusionError.usage }
+        return pages.sorted()
+    }
+
     static func run() async throws {
         let args = CommandLine.arguments
-        guard args.count == 6, ["tesseract", "glm", "ovis"].contains(args[5]),
+        guard args.count == 6 || (args.count == 8 && args[6] == "--pages"),
+              ["tesseract", "glm", "ovis"].contains(args[5]),
               args[1].hasPrefix("/"), args[2].hasPrefix("/") else {
             FileHandle.standardError.write(Data(
-                "Usage: bestocr-fuse /absolute/python /absolute/tools/paragraph-fusion input.pdf new-output-dir tesseract|glm|ovis\n".utf8))
+                "Usage: bestocr-fuse /absolute/python /absolute/tools/paragraph-fusion input.pdf new-output-dir tesseract|glm|ovis [--pages 2,4]\n".utf8))
             throw FusionError.usage
         }
+        let selection = args.count == 8 ? try selectedPages(args[7]) : nil
         let fm = FileManager.default
         let dest = URL(fileURLWithPath: args[4])
         guard !fm.fileExists(atPath: dest.path) else { throw FusionError.outputExists }
@@ -118,8 +141,8 @@ struct ParagraphFusionCLI {
                             scripts: URL(fileURLWithPath: args[2]), temp: temp, backend: args[5])
         let source = URL(fileURLWithPath: args[3]).resolvingSymlinksInPath()
         try fm.copyItem(at: source, to: worker.pdf)
-        let report = TriageProbe.run(inputPath: worker.pdf.path)
-        let result = try await Bridge.execute(report: report) { data, plan in
+        let report = TriageProbe.run(inputPath: worker.pdf.path, pages: selection)
+        let result = try await Bridge.execute(report: report, requestedPages: selection) { data, plan in
             try await worker.fuse(data, plan: plan)
         } recognize: { page, _ in
             try await worker.recognize(page)

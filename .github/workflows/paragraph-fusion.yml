@@ -33,16 +33,11 @@ jobs:
       - name: Replay real worker JSON through the Foundation bridge
         working-directory: tools/paragraph-fusion
         run: |
-          python - <<'PY'
-          import json, pathlib
-          data = json.loads(pathlib.Path("fixtures/input.json").read_text())
-          data["ocr"] = json.loads(pathlib.Path("results/tesseract.json").read_text())
-          pathlib.Path("request.json").write_text(json.dumps(data))
-          PY
-          python run.py fixtures/paper.pdf request.json --plan > plan.json
-          python run.py fixtures/paper.pdf request.json > fusion.json
           swiftc -swift-version 6 -parse-as-library ../../Sources/BestOCRKit/Triage/TriageReport.swift ../../Sources/BestOCRKit/Fusion/ParagraphFusionBridge.swift BridgeReplay.swift -o "$RUNNER_TEMP/replay"
-          "$RUNNER_TEMP/replay"
+          for suite in paper challenge; do
+            python evaluate.py --suite "$suite" --replay-tesseract --out "$RUNNER_TEMP/$suite"
+            "$RUNNER_TEMP/replay" "$RUNNER_TEMP/$suite"
+          done
   regression:
     runs-on: macos-15
     env:
@@ -81,4 +76,12 @@ jobs:
           assert pages[1]['route'] == 'text_direct'
           assert pages[2]['items'][0]['source'] == 'ocr_page'
           assert all(p['text'].strip() and not p['issues'] for p in pages)
+          PY
+
+          swift run --skip-build bestocr-fuse "$(command -v python)" "$worker" "$worker/fixtures/paper.pdf" "$RUNNER_TEMP/subset" tesseract --pages 4,2
+          python - "$RUNNER_TEMP/subset/fusion.json" <<'PY'
+          import json, pathlib, sys
+          pages = json.loads(pathlib.Path(sys.argv[1]).read_text())['pages']
+          assert [(p['page'], p['needs_ocr']) for p in pages] == [(2, False), (4, True)]
+          assert pages[0]['condition'] is None and pages[1]['condition']['platform'] == 'tesseract'
           PY

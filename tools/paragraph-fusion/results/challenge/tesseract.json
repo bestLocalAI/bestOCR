@@ -1,0 +1,42 @@
+{
+  "1": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Contrasts across two independent cohorts\n\nThe first cohort selected .\n© MEST CODON Seeciee’ 8 response The second cohort used parallel items.\n\nCounts are shown below. The model included a constant.\n\nOption Count\nEarly 21 Z=3x+2\nLate 18\n\nThe total was checked twice. We held the other terms fixed.\n\nBoth cohorts used the same instructions and completed the study in the same week.\n\nA second coder reviewed the records. Lyi. .\n\n. The validation sample was independent.\n\nThe labels were retained.\nNo cutoff was changed."
+  },
+  "2": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Protocol deviations\n\nThe assessment was completed on the same day.\nThe sample size was fixed before data collection.\n\nWe use x_i for a score after the assessment ended."
+  },
+  "3": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Sensitivity to missing observations\n\nThe replication did not detect a change in the primary outcome.\n\nThe adjusted contrast is given below.\n\nq= 12-3\nStage Count\nInitial 36\nRepeat 32\n\nThe same scale was used for every participant."
+  },
+  "4": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Cord aun ep WN He\n\nBw keKYY wee BPHKRYHPPHKRNReEe ee eee ene\nBSFRERESERBPSSESRLARRKEVRYESVRBYIRBVRPvVeBerssesrwanrsangrs\n\nItem 01 was scored.\nItem 02 was scored.\nItem 03 was scored.\nItem 04 was scored.\nItem 05 was scored.\nItem 06 was scored.\nItem 07 was scored.\nItem 08 was scored.\nItem 09 was scored.\nItem 10 was scored.\nItem 11 was scored.\nItem 12 was scored.\nItem 13 was scored.\nItem 14 was scored.\nItem 15 was scored.\nItem 16 was scored.\nItem 17 was scored.\nItem 18 was scored.\nItem 19 was scored.\nItem 20 was scored.\nItem 21 was scored.\nItem 22 was scored.\nItem 23 was scored.\nItem 24 was scored.\nItem 25 was scored.\nItem 26 was scored.\nItem 27 was scored.\nItem 28 was scored.\nItem 29 was scored.\nItem 30 was scored.\nItem 31 was scored.\nItem 32 was scored.\nItem 33 was scored.\nItem 34 was scored.\nItem 35 was scored.\nItem 36 was scored.\nItem 37 was scored.\nItem 38 was scored.\nItem 39 was scored.\nItem 40 was scored.\nItem 41 was scored.\nItem 42 was scored.\nItem 43 was scored.\nItem 44 was scored.\nItem 45 was scored.\nItem 46 was scored.\nItem 47 was scored.\nItem 48 was scored."
+  }
+}

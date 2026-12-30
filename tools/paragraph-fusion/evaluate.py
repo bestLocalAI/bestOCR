@@ -3,12 +3,14 @@ import argparse
 from collections import Counter
 from contextlib import redirect_stdout
 import sys
-import json
 import os
+import json
 from pathlib import Path
 import subprocess
 import pymupdf as fitz
 from fusion import tokens
+from plain_ocr import native_rendering
+from structures import math_plain, table_rows
 from run import run, native_items
 from layout import extract
 from local_ocr import recognize, LocalError
@@ -25,11 +27,32 @@ def dist(a,b):
         row=out
     return row[-1]
 
+def ordered_exact(a, b):
+    """Count whole gold blocks verbatim and in order. Each match is used once."""
+    row = [0] * (len(b)+1)
+    for left in a:
+        new = [0]
+        for j, right in enumerate(b):
+            new.append(row[j]+1 if left == right else max(new[-1],row[j+1]))
+        row = new
+    return row[-1]
+
+
+def structure_key(text):
+    if text.startswith(("$$", r"\[")):
+        return ("math", math_plain(text[2:-2]))
+    return ("table", tuple(tuple(c.strip() for c in r) for r in table_rows(text)))
+
+
 def measure(gold,texts):
     edit=sum(dist(tokens(g),tokens(t)) for g,t in zip(gold,texts,strict=True))
     length=sum(len(tokens(g)) for g in gold)
+    pairs = [(g.split("\n\n"), t.split("\n\n")) for g,t in zip(gold,texts)]
     return dict(pages=len(gold),exact=sum(g==t for g,t in zip(gold,texts)),
-                token_edits=edit,gold_tokens=length,ter=round(edit/length,5) if length else None)
+                token_edits=edit,gold_tokens=length,ter=round(edit/length,5) if length else None,
+                ordered_exact_blocks=sum(ordered_exact(g,t) for g,t in pairs),
+                gold_blocks=sum(len(g) for g,t in pairs),
+                output_blocks=sum(len(t) for g,t in pairs))
 
 def score(gold,rows,receipts):
     ids = [page["page"] for page in rows]
@@ -46,7 +69,11 @@ def score(gold,rows,receipts):
     fused=[p["text"] for p in rows]
     items=[item for p in rows for item in p["items"]]
     structured=Counter((i,t) for i,page in enumerate(gold) for t in page if t.startswith(("$$",r"\[","|","<table")))
-    actual=Counter((i,item["text"]) for i,page in enumerate(rows) for item in page["items"] if item["source"]=="ocr_structure")
+    sources = ("ocr_structure", "native_verified_structure")
+    actual=Counter((i,item["text"]) for i,page in enumerate(rows) for item in page["items"]
+                   if item["source"] in sources)
+    expected_content = Counter((i,structure_key(t)) for i,t in structured.elements())
+    content = Counter((i,structure_key(t)) for i,t in actual.elements())
     g=["\n\n".join(page) for page in gold]
     subset=[g[i] for i in indices]
     return dict(raw_requested=measure(subset,raw),
@@ -55,11 +82,14 @@ def score(gold,rows,receipts):
                 unmatched_ocr=sum(len(p["excluded"]) for p in rows),
                 native_fallbacks=sum(x["source"]=="native_fallback" for x in items),
                 conflicts=sum(len(x.get("conflicts",[])) for x in items),
+                structure_sources={s:sum(item["source"]==s for item in items) for s in sources},
+                confirmed_content=(content & expected_content).total(),
+                accepted_wrong_content=(content - expected_content).total(),
                 exact_protected=(structured & actual).total(),total_protected=structured.total())
 
-def collect(pages, backend, dpi, port, model=None):
+def collect(pages, backend, dpi, port, model=None, pdf=PDF):
     receipts = {}
-    with fitz.open(PDF) as doc:
+    with fitz.open(pdf) as doc:
         for page in pages:
             if page["needs_ocr"]:
                 index = page["page"]
@@ -72,16 +102,23 @@ def main():
     parser.add_argument("--tesseract",action="store_true")
     parser.add_argument("--poppler",action="store_true")
     parser.add_argument("--out",type=Path,required=True)
-    parser.add_argument("--pages", type=int, nargs="+", help="Original 1-based fixture pages")
     parser.add_argument("--omlx", nargs="+", choices=["glm","ovis"], default=[])
     parser.add_argument("--glm-model")
     parser.add_argument("--ovis-model")
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--suite", choices=["paper", "challenge"], default="paper")
+    parser.add_argument("--replay-tesseract", action="store_true",
+                        help="Use the bundled Tesseract receipts without invoking the engine")
+    parser.add_argument("--pages", type=int, nargs="+", help="Original 1-based fixture pages")
     args=parser.parse_args()
+    if args.tesseract and args.replay_tesseract:
+        parser.error("choose either live or replayed Tesseract")
+    folder = ROOT/"fixtures" if args.suite=="paper" else ROOT/"fixtures"/args.suite
+    pdf = folder/"paper.pdf"
     def save(name,obj):
         (args.out/name).write_text(json.dumps(obj,indent=2,ensure_ascii=False)+"\n")
-    data=json.loads((ROOT/"fixtures/input.json").read_text())
+    data=json.loads((folder/"input.json").read_text())
     if args.pages is not None:
         keys = {str(page) for page in args.pages}
         if len(keys) != len(args.pages) or not keys <= set(data["per_page_routes"]):
@@ -89,15 +126,21 @@ def main():
         for field in ("per_page_routes", "ocr"):
             data[field] = {k: v for k, v in data[field].items() if k in keys}
     args.out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    plan=run(PDF,data,True)
+    plan=run(pdf,dict(data,ocr={}),True)
     save("plan.json",plan)
     cases={"scripted":data["ocr"]}
+    if args.replay_tesseract:
+        ref = ROOT/"results" if args.suite=="paper" else ROOT/"results"/args.suite
+        stored = json.loads((ref/"tesseract.json").read_text())
+        cases["tesseract"] = {str(p["page"]): stored[str(p["page"])]
+                              for p in plan["pages"] if p["needs_ocr"]}
+        save("tesseract.json",cases["tesseract"])
     errors = {}
     engines = (["tesseract"] if args.tesseract else []) + args.omlx
     for name in dict.fromkeys(engines):
         try:
             receipts=collect(plan["pages"], name, args.dpi, args.port,
-                             getattr(args, name+"_model", None))
+                             getattr(args, name+"_model", None),pdf=pdf)
             save(name+".json",receipts)
             if any(not r["text"].strip() for r in receipts.values()):
                 raise LocalError("Empty transcription, excluded from scoring")
@@ -112,20 +155,25 @@ def main():
             errors[name] = "Local OCR unavailable or failed"
 
     # Gold never enters plan, extraction, recognition or fusion.
-    results={name:run(PDF,dict(data,ocr=ocr))["pages"] for name,ocr in cases.items()}
-    gold=json.loads((ROOT/"fixtures/gold.json").read_text())
+    results={name:run(pdf,dict(data,ocr=ocr))["pages"] for name,ocr in cases.items()}
+    gold=json.loads((folder/"gold.json").read_text())
     metrics={name:score(gold,rows,cases[name]) for name,rows in results.items()}
     selected = [p["page"] for p in plan["pages"] if p["route"]=="render_suspect_pages"]
     subset=["\n\n".join(gold[page-1]) for page in selected]
-    with fitz.open(PDF) as doc:
-        native=["\n\n".join(t["text"] for t in native_items(extract(doc[page-1]))) for page in selected]
-    compare={"pages":selected,"geometry_native":measure(subset,native)}
+    with fitz.open(pdf) as doc:
+        blocks = [native_items(extract(doc[page-1])) for page in selected]
+        native=["\n\n".join(t["text"] for t in page) for page in blocks]
+        # Fair formatting ablation: deterministic rendering without OCR corroboration.
+        formatted=["\n\n".join((native_rendering(t) or (None,t["text"]))[1]
+                              for t in page) for page in blocks]
+    compare={"pages":selected,"geometry_native":measure(subset,native),
+             "geometry_formatted":measure(subset,formatted)}
     if args.poppler:
         env = os.environ.copy()
         env.pop("OMLX_API_KEY", None)
         try:
             raw = [subprocess.check_output(
-                ["pdftotext", "-layout", "-f", str(page), "-l", str(page), str(PDF), "-"],
+                ["pdftotext", "-layout", "-f", str(page), "-l", str(page), str(pdf), "-"],
                 env=env, text=True, stderr=subprocess.DEVNULL, timeout=30
             ).strip() for page in selected]
             compare["pdftotext_layout"] = measure(subset, raw)

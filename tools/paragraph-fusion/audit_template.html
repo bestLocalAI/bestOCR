@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>bestOCR #83 · 段落融合檢視</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f3f4;color:#18353b;font:15px/1.55 system-ui,"Noto Sans CJK TC",sans-serif}header{background:#12383e;color:white}header>div,main{max-width:1320px;margin:auto;padding:20px 30px}header>div{display:flex;align-items:center;justify-content:space-between;gap:12px}h1,h2,h3,p{margin:0}h1{font-size:24px;letter-spacing:.02em}h2{font-size:17px}h3{font-size:14px}small,.muted{color:#52696e}header small{font:600 12px/2 monospace;color:#94dbc6;letter-spacing:.08em}button,select{font:inherit;color:inherit;background:white;border:1px solid #b7c8ca;border-radius:7px;padding:7px 12px;cursor:pointer}button:hover,summary:hover{color:#006853}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #ee9c4b;outline-offset:2px}button:disabled{opacity:.45;cursor:default}header select{color:#18353b}nav,.flex{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav{justify-content:space-between;margin-bottom:12px}nav b{font-size:13px}#badges{margin:12px 0;min-height:28px}.pill{background:#dce5e7;border-radius:6px;padding:4px 9px;font-size:13px;font-weight:600}.ok{background:#d6ede4;color:#175541}.warn{background:#fbe9d4;color:#88440b}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}.panel{border:1px solid #d6dfe1;background:white;border-radius:10px;overflow:hidden}.bar{display:flex;justify-content:space-between;gap:6px;align-items:center;padding:13px 16px;border-bottom:1px solid #d9e1e2}.sheet{position:relative;background:white}.sheet img{display:block;width:100%}.loc{position:absolute;border-radius:2px;border:1px solid #00876b85;background:#24b38c10;padding:0}.loc:hover,.loc.on{background:#ffd06665;border-color:#cc7111;z-index:2}.loc.on{box-shadow:0 0 0 1px #cc711155}.legend{padding:12px 14px;border-top:1px solid #d9e1e2;font-size:13px}.row{display:block;width:100%;text-align:left;border-radius:0;padding:12px 16px;border:none;border-bottom:1px solid #dce3e5;overflow-wrap:anywhere}.row.selected{background:#fdf5e8;box-shadow:inset 4px 0 0 #df9236}.row:hover{background:#f2faf6}.row strong{font:600 13px/1.6 system-ui;color:#236350}.row .txt{white-space:pre-wrap;margin-top:5px;display:block;font:16px/1.45 Georgia,"Noto Serif CJK TC",serif}.row.code .txt,pre,code{font:13px/1.55 ui-monospace,monospace}#list{max-height:460px;overflow:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 10px}#evidence{padding:15px 16px;background:#f8fbfb;border-top:1px solid #dce3e5}#evidence p{font-size:14px;margin:6px 0}details{padding:13px 16px;border-top:1px solid #dce3e5}summary{cursor:pointer;font-weight:600;font-size:14px}details pre{max-height:300px;overflow:auto}footer{margin-top:16px;font-size:13px;color:#52696e}#hint{font-size:14px;margin-bottom:14px}.route{font:13px/1.55 monospace;overflow-wrap:anywhere}#intro{color:#bce3dc;font-size:13px}.switch{display:flex;gap:6px;flex-wrap:wrap}.switch button{font-size:14px;background:transparent;color:white;border-color:#6d958c}.switch button[aria-pressed=true]{background:#d9f4e9;color:#12493b;border-color:#d9f4e9}#evidence h3{margin-bottom:6px}.n{color:#687c80;font-size:12px;letter-spacing:.04em;margin-right:9px}
+@media(max-width:820px){.grid{grid-template-columns:1fr;gap:12px}header>div,main{padding:14px}header>div{align-items:start;flex-direction:column}h1{font-size:21px}select{max-width:100%}.sheetBox{max-height:45vh;overflow:auto}#list{max-height:340px}.bar{padding:11px}nav .flex{min-width:0}#hint{font-size:13px}#pages{width:100%;max-width:100%}nav>.flex:first-child{width:100%}}
+</style>
+<header><div>
+<section><small>BESTOCR　/　83</small><h1>段落融合檢視</h1><p id="intro">兩套合成 PDF　·　13 頁　·　離線回放</p></section>
+<div class="switch" aria-label="辨識來源"><button id="scripted" aria-pressed="true">模擬結構化 OCR</button><button id="tesseract" aria-pressed="false">Tesseract 實測</button></div>
+</div></header>
+<main>
+<nav><div class="flex"><label for="pages"><b>選擇案例</b></label><select id="pages"></select></div><div class="flex"><button id="prev">上一頁</button><button id="next">下一頁</button></div></nav>
+<div id="badges" class="flex" aria-live="polite"></div><p id="hint"></p>
+<div class="grid">
+<section class="panel">
+<div class="bar"><h2>原始合成頁</h2><label><input type="checkbox" id="boxes" checked> 顯示位置</label></div>
+<div class="sheetBox"><div id="sheet" class="sheet"><img id="pdf" alt="合成 PDF 頁面"></div></div>
+<div class="legend"><span style="color:#b56000">■</span> 所選段落　<span style="color:#00876b">□</span> 其他區塊　<span class="muted">點選方框或段落可交互定位。</span></div>
+</section>
+<section class="panel">
+<div class="bar"><h2>融合輸出</h2><span class="muted" id="count"></span></div>
+<div id="list"></div><div id="evidence" aria-live="polite"></div>
+<details id="dropped"><summary id="dropTitle">未採用的 OCR</summary><pre id="drop"></pre></details>
+<details><summary>逐段真值</summary><pre id="gold"></pre></details>
+<details><summary>OCR 原始區塊</summary><pre id="ocr"></pre></details>
+<details><summary>逐頁分診與執行條件</summary><pre id="plan"></pre></details>
+</section>
+</div>
+<footer>逐字比對包含段落空行、表格標記與數學分隔符。複核狀態依引擎差異與回退記錄判定。模擬轉錄用來測試規則，Tesseract 5.5.0 以英文模型、200 dpi 實跑。所有資料均內嵌於此檔案。</footer>
+</main>
+<script>
+const data=/*CORPUS*/[];
+const titles=['雙欄、行號與斷字','短頁直出','純掃描頁','HTML 表與多餘段落','真實重複段落','一般文字頁','行內與展示公式','分子與分母','錯位雙欄與跨欄分隔','單字拆併與分段','否定詞、符號與數字','48 行與 8 段','繁體中文短頁'];
+const hints=['OCR 漏掉了標題。請看原生標題如何保留，再點選跨欄的句子。','文字很少，但內容完整，沒有要求 OCR。','掃描頁沒有原生行框，正文來自整頁辨識。','比較表格原始標記與逐格內容。','同一句確實印了兩次，應保留兩份。','直出頁不呼叫任何引擎。','檢查下標與展示公式是否有足夠證據。','分數線上下位置用來區別分子與分母。','左欄表格和右欄公式都留在各自欄內，跨欄敘述之後重新排序。','注意 assessment 與 sample size 的拼法和段落切點。','模擬 OCR 漏掉 not、把減號改成加號、將 32 改為 23。請比對回退與排除紀錄。','原始頁含 48 個實體行。模擬輸入提供八段邊界，Tesseract 未提供相同邊界。','檢查繁體字、跨行銜接與短頁分診。'];
+const sources={native:'原生文字',native_words_ocr_layout:'原生字詞＋OCR 分段',native_fallback:'原生回退',ocr_structure:'OCR 結構',native_verified_structure:'原生排版＋OCR 核對',ocr_page:'整頁 OCR'};
+const reasons={structure_unverified:'結構未通過核對',unmatched_native:'無可靠配對',unmatched_ocr:'無配對區塊',ambiguous_repeat:'重複段落數不同',ambiguous_alignment:'有多個同分配對',plain_ocr_verified:'僅用純文字核對數值與符號',inline_unverified:'缺少可核對的行內標記',unsafe_projection:'無法安全轉移段落邊界'};
+const routes={text_direct:'原生直出',render_suspect_pages:'段落融合',ocr_full:'整頁 OCR'};
+const $=id=>document.getElementById(id);
+const node=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt||'';if(cls)e.className=cls;return e};
+const clear=id=>$(id).replaceChildren();
+let idx=0, engine='scripted', selected=0;
+data.forEach((r,i)=>{const opt=node('option',r.suite+' '+r.num+'　'+titles[i]);opt.value=i;$('pages').append(opt)});
+function selectItem(k,scroll){
+ const r=data[idx],p=r[engine],t=p.items[k];selected=k;
+ document.querySelectorAll('.row').forEach((b,i)=>{b.classList.toggle('selected',i===k);b.setAttribute('aria-pressed',String(i===k))});
+ document.querySelectorAll('.loc').forEach(b=>b.classList.toggle('on',Number(b.dataset.i)===k));
+ if(scroll){const el=$('list').children[k];$('list').scrollTop=el.offsetTop-$('list').children[0].offsetTop}
+ const loc=document.querySelector('.loc.on');if(loc){const view=$('sheet').parentElement;view.scrollTop=Math.max(0,loc.offsetTop-view.clientHeight/3)}
+ clear('evidence');const ev=$('evidence');
+ ev.append(node('h3','區塊 '+(k+1)+'　'+sources[t.source]));
+ if(t.reason)ev.append(node('p',reasons[t.reason]||t.reason,'warn pill'));
+ for(const c of t.conflicts||[])ev.append(node('p','保留「'+c.native+'」　OCR 讀作「'+c.ocr+'」','warn pill'));
+ for(const j of t.joins||[])ev.append(node('p','已接回斷字「'+j[1]+'」'));
+ ev.append(node('p','原生行或組合區塊　'+(t.refs.join(' · ')||'無'),'muted'));
+ const ocr=p.ocr_blocks.filter(b=>t.ocr.includes(b.id));
+ if(ocr.length)ev.append(node('pre',ocr.map(b=>b.id+'　'+b.text).join('\n\n')));
+ const audit=node('details');audit.append(node('summary','來源、token 對齊與輸出位置'),node('pre',JSON.stringify(t,null,2)));ev.append(audit)
+}
+function draw(){
+ const r=data[idx],p=r[engine]; $('pages').value=idx;
+ $('prev').disabled=idx===0;$('next').disabled=idx===data.length-1;
+ for(const mode of ['scripted','tesseract'])$(mode).setAttribute('aria-pressed',String(mode===engine));
+ clear('badges');const badge=(s,cls='')=>$('badges').append(node('span',s,'pill '+cls));
+ badge(routes[p.route]);badge(p.text===r.gold?'與真值逐字相符':'與真值有差異',p.text===r.gold?'ok':'warn');
+ badge(p.review?'需複核':'無複核旗標',p.review?'warn':'ok');
+ badge('移除行號 '+p.removed.length);badge('排除 OCR 區塊 '+p.excluded.length);
+ $('hint').textContent=idx===0&&engine==='tesseract'?'Tesseract 混讀兩欄。核對被排除的行與保留下來的表格。':hints[idx];
+ $('pdf').src='data:image/png;base64,'+r.image;
+ $('pdf').alt=r.suite+' 第 '+r.num+' 頁原始 PDF';
+ $('sheet').style.aspectRatio=r.width+'/'+r.height;
+ $('sheet').querySelectorAll('button').forEach(b=>b.remove());
+ clear('list');$('list').scrollTop=0;$('count').textContent=p.items.length+' 個輸出區塊';
+ p.items.forEach((t,k)=>{
+  const b=node('button','', 'row '+(['math','table'].includes(t.kind)?'code':''));
+  b.append(node('span',String(k+1).padStart(2,'0'),'n'),node('strong',sources[t.source]));
+  if(t.reason||t.conflicts?.length)b.append(node('span','　複核','muted'));
+  b.append(node('span',t.text,'txt'));b.onclick=()=>selectItem(k,false);$('list').append(b);
+  for(const ref of t.refs){const n=p.raw.find(x=>x.id===ref);if(!n)continue;
+   const [x,y,x1,y1]=n.box, h=node('button','','loc');h.dataset.i=k;h.hidden=!$('boxes').checked;
+   h.setAttribute('aria-label','前往第 '+(k+1)+' 個區塊，原生來源 '+ref);h.title=ref+'　'+n.text;
+   Object.assign(h.style,{left:(x/r.width*100)+'%',top:(y/r.height*100)+'%',width:((x1-x)/r.width*100)+'%',height:((y1-y)/r.height*100)+'%'});
+   h.onclick=()=>selectItem(k,true);$('sheet').append(h)}
+ });
+ $('gold').textContent=r.gold;$('ocr').textContent=p.ocr_blocks.map(b=>b.id+'　'+b.text).join('\n\n')||'本頁無需 OCR。';
+ $('dropTitle').textContent='未採用的 OCR（'+p.excluded.length+'）';
+ $('drop').textContent=p.excluded.map(e=>{const o=p.ocr_blocks.find(b=>b.id===e.id);return e.id+'　'+(reasons[e.reason]||e.reason)+'\n'+o.text+(e.diagnostic_edits?'\n'+JSON.stringify(e.diagnostic_edits,null,2):'')}).join('\n\n')||'無';
+ $('plan').textContent=JSON.stringify({upstream:p.upstream,route:p.route,why:p.why,signals:p.signals,condition:p.condition,removed:p.removed,issues:p.issues},null,2);
+ document.querySelectorAll('details').forEach(d=>d.open=false);
+ selectItem(0,false)
+}
+$('prev').onclick=()=>{idx--;draw()};$('next').onclick=()=>{idx++;draw()};
+$('pages').onchange=e=>{idx=Number(e.target.value);draw()};
+$('boxes').onchange=()=>document.querySelectorAll('.loc').forEach(b=>b.hidden=!$('boxes').checked);
+for(const mode of ['scripted','tesseract'])$(mode).onclick=()=>{engine=mode;draw()};
+draw();
+</script>
+</html>

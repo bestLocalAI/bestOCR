@@ -1,6 +1,7 @@
 """Command-line adapter. Use --plan before asking a local OCR engine for pages."""
 import argparse
 import json
+import re
 from pathlib import Path
 from contextlib import redirect_stdout
 import sys
@@ -15,12 +16,13 @@ def validate(ocr):
     if (not isinstance(ocr["text"],str) or type(ocr["degenerate"]) is not bool
         or type(ocr["dpi"]) is not int or ocr["dpi"]<1
         or not all(isinstance(ocr[k],str) and ocr[k].strip()
+                   and "://" not in ocr[k] and not re.search(r"[\x00-\x1f]|(?i:bearer\s)", ocr[k])
                    for k in FIELDS-{"text","degenerate","dpi"})):
         raise ValueError("invalid OCR values")
     if ocr["platform"] not in {"synthetic","omlx","tesseract","marker"}:
         raise ValueError("unsupported platform")
-    if ocr["engine"].startswith("cloud.") or (ocr["engine"].startswith("vlm.")
-                                             and ocr["platform"]!="omlx"):
+    engine = ocr["engine"].strip().casefold()
+    if engine.startswith("cloud.") or (engine.startswith("vlm.") and ocr["platform"]!="omlx"):
         raise ValueError("incompatible engine")
 
 def native_items(page,reason=None):
@@ -72,7 +74,19 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
             items=[dict(kind="page",text=receipt["text"],source="ocr_page",refs=[],ocr=["o0"])]
             result["ocr_blocks"]=[dict(id="o0",kind="page",text=receipt["text"])]
         else:
-            items,result["ocr_blocks"],result["excluded"]=fuse(page["native"],receipt["text"])
+            items,result["ocr_blocks"],result["excluded"]=fuse(
+                page["native"],receipt["text"],
+                plain_tesseract=receipt["platform"] == receipt["engine"] == "tesseract")
+    # Offsets locate the exact rendered item within page.text, independently
+    # of whitespace cleanup, merged blocks and inserted OCR math delimiters.
+    start = 0
+    for item in items:
+        item["output_range"] = [start, start + len(item["text"])]
+        start = item["output_range"][1] + 2
+        if item["source"] == "native_words_ocr_layout" and "inline" in page["signals"]:
+            unverified = re.sub(r"\$[^$\n]+\$|\\\(.+?\\\)", "", item["text"])
+            if re.search(r"\b[a-zA-Z]_[a-zA-Z0-9]\b", unverified):
+                item["reason"] = "inline_unverified"
     result["items"]=items
     result["review"]=bool(result["issues"] or result["excluded"] or
                           any(x.get("reason") or x.get("conflicts") or x.get("order_repaired")
@@ -98,8 +112,8 @@ def run(pdf,data,planning=False):
             raise ValueError("invalid or empty page selection")
         for value in receipts.values():
             validate(value)
-        pages=[process(extract(p),routes[str(p.number+1)],receipts.get(str(p.number+1)),
-                       data.get("degraded",False),planning,text_min) for p in doc if str(p.number+1) in routes]
+        pages=[process(extract(doc[i-1]),routes[str(i)],receipts.get(str(i)),
+                       data.get("degraded",False),planning,text_min) for i in sorted(map(int,routes))]
     return {"version":1,"pages":pages}
 
 def main():

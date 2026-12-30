@@ -24,6 +24,21 @@ class LocalError(Exception):
     """Never attach request headers, raw HTTP errors or response bodies."""
 
 
+def contains_secret(obj, secret):
+    # Inspect decoded strings. Re-encoding a quoted key can mask an echo.
+    pending = [obj]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value)
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str) and secret in value:
+            return True
+    return False
+
+
 def request(path, payload=None, port=8000):
     if type(port) is not int or not 1 <= port <= 65535:
         raise LocalError("Invalid local port")
@@ -43,10 +58,10 @@ def request(path, payload=None, port=8000):
         if len(raw) > MAX_BYTES:
             raise LocalError("Oversized oMLX response")
         result = json.loads(raw)
-        if not isinstance(result, dict) or (key and key in json.dumps(result, ensure_ascii=False)):
+        if not isinstance(result, dict) or (key and contains_secret(result, key)):
             raise LocalError("Unsafe oMLX response")
         return result
-    except (HTTPException, OSError, ValueError, UnicodeError):
+    except (HTTPException, OSError, ValueError, UnicodeError, RecursionError):
         raise LocalError("Local oMLX unavailable or invalid response") from None
     finally:
         conn.close()
@@ -55,9 +70,11 @@ def request(path, payload=None, port=8000):
 def omlx(png, backend, dpi, port=8000, model=None):
     engine, default = MODELS[backend]
     model = model or default
+    if not isinstance(model,str) or not model.strip() or "://" in model:
+        raise LocalError("Invalid model ID")
     health = request("/health", port=port)
     version = health.get("version")
-    if not isinstance(version, str) or not version.strip():
+    if not isinstance(version, str) or not version.strip() or "://" in version:
         raise LocalError("Server version unavailable")
     advertised = request("/v1/models", port=port).get("data")
     if not isinstance(advertised, list) or not any(

@@ -12,6 +12,8 @@ _COMMANDS = {
     r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\delta": "δ",
     r"\theta": "θ", r"\lambda": "λ", r"\mu": "μ", r"\pi": "π",
     r"\rho": "ρ", r"\sigma": "σ", r"\tau": "τ", r"\omega": "ω",
+    r"\nu": "ν", r"\chi": "χ", r"\Sigma": "Σ", r"\Delta": "Δ", r"\Omega": "Ω",
+    r"\sqrt": r"\sqrt",
     r"\frac": r"\frac", r"\dfrac": r"\frac", r"\tfrac": r"\frac",
 }
 _SUB = "₀₁₂₃₄₅₆₇₈₉₊₋₌ₐₑₒₓₕₖₗₘₙₚₛₜᵢⱼ"
@@ -40,13 +42,17 @@ def math_plain(body):
     Only explicitly scripted Unicode runs get compatibility normalization.
     NFKC on the whole formula would silently equate x², x₂ and x2.
     """
+    # Never turn distinct number tokens into a new observation by
+    # stripping whitespace, even when both transcriptions look alike.
+    if re.search(r"\d\s+\d", body):
+        return None
     parts = []
     for token in _LEXEME.findall(body):
         if token.startswith("\\"):
             if token not in _COMMANDS:
                 return None
             token = _COMMANDS[token]
-        elif token in ("$", "%", "#", "&", "~"):
+        elif token in ("$", "%", "#", "&", "~") or ord(token[0]) < 32:
             return None
         elif token[0] in _SUB or token[0] in _SUP:
             kind = "_" if token[0] in _SUB else "^"
@@ -91,6 +97,10 @@ def math_plain(body):
             if not value.startswith("{", pos):
                 return None
             pos = ends[pos]
+    for match in re.finditer(r"\\sqrt", value):
+        pos = match.end()
+        if pos == len(value) or not (value[pos].isalnum() or value[pos] == "{"):
+            return None
     # x_{1}2 and x_12 have the same TeX scope. x_{12} has a different one.
     return _SINGLE_SCRIPT.sub(r"\1\2", value)
 

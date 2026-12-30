@@ -1,24 +1,19 @@
 """Pure paragraph fusion. No PDF dependency, engine selection, or external I/O."""
 import re
-import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 from functools import lru_cache
-from html.parser import HTMLParser
 from itertools import groupby
 
 from math_validation import math_plain, printed_scripts, verified_math
+from plain_ocr import verify_plain
+from structures import compatible, parse, table_rows, valid_inline, table_key
+from token_map import TOKEN, key, tokens, spacing_map, compact_map, gap_diagnostic
 
-TOKEN = re.compile(r"[\u3400-\u9fff\u3040-\u30ff]|[^\W_\u3400-\u9fff\u3040-\u30ff]+|[^\s]")
 INLINE = re.compile(r"(?<!\\)\$([^$\n]+)\$|\\\((.+?)\\\)")
 LIMIT = 3
+LINE_LIMIT = 12
 MIN_SCORE = .76
-
-def key(s):
-    return unicodedata.normalize("NFKC",s).casefold()
-
-def tokens(s):
-    return TOKEN.findall(s)
 
 def cleanup(text, witness=""):
     """Never infer a compound from a line break alone."""
@@ -33,157 +28,6 @@ def cleanup(text, witness=""):
     text=re.sub(r"\b([^\W\d_]{2,})-\s*\n\s*([a-z][a-z]+)",join,text)
     text=re.sub(r"(?<=[\u3400-\u9fff])\s*\n\s*(?=[\u3400-\u9fff])","",text)
     return re.sub(r"[ \t]*\n[ \t]*"," ",text).strip(),changes
-
-class Table(HTMLParser):
-    """A deliberately small inert table dialect. Reject broken tags and attributes."""
-    def __init__(self):
-        super().__init__()
-        self.stack=[]
-        self.rows=[]
-        self.ok=True
-    def handle_starttag(self,tag,attrs):
-        parents={"table":[None],"thead":["table"],"tbody":["table"],"tfoot":["table"],
-                 "tr":["table","thead","tbody","tfoot"],"td":["tr"],"th":["tr"]}
-        if (self.stack[-1] if self.stack else None) not in parents.get(tag,[]) or attrs:
-            self.ok=False
-            return
-        self.stack.append(tag)
-        if tag=="tr":
-            self.rows.append([])
-        if tag in ("td","th"):
-            self.rows[-1].append("")
-    def handle_startendtag(self, tag, attrs):
-        # HTML cells require explicit closing tags in the supported dialect.
-        self.ok = False
-    def handle_endtag(self,tag):
-        if not self.stack or self.stack.pop()!=tag:
-            self.ok=False
-    def handle_data(self,data):
-        if self.stack and self.stack[-1] in ("td","th"):
-            self.rows[-1][-1]+=data
-        elif data.strip():
-            self.ok=False
-    def handle_comment(self,data):
-        self.ok=False
-
-def markdown_cells(line):
-    # Strip at most one unescaped border per side. Keep adjacent empty
-    # cells and interpret a single escaped pipe as cell content.
-    body = line.strip().removeprefix("|")
-    if body.endswith("|") and not body.endswith(r"\|"):
-        body = body[:-1]
-    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", body)]
-
-
-def divider(cells):
-    return all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells)
-
-
-def table_start(lines, i):
-    header = lines[i].strip()
-    return ("|" in header and
-            (header.startswith("|") or
-             (i + 1 < len(lines) and "|" in lines[i+1] and
-              divider(markdown_cells(lines[i+1])))))
-
-
-def table_rows(s):
-    if s.lower().startswith("<table"):
-        if "<!" in s or "<?" in s:
-            return []
-        parser=Table()
-        parser.feed(s)
-        parser.close()
-        rows=parser.rows if parser.ok and not parser.stack and s.lower().count("<table")==1 else []
-    else:
-        if r"\\|" in s:  # Ambiguous multi-backslash escapes are unsupported.
-            return []
-        rows=[markdown_cells(line) for line in s.splitlines()]
-        if len(rows)<3 or len(rows[1])!=len(rows[0]) or not divider(rows[1]):
-            return []
-        del rows[1]
-    if len(rows)<2 or len(rows[0])<2 or any(len(row)!=len(rows[0]) for row in rows):
-        return []
-    return rows
-
-def parse(text):
-    """Segment Markdown with display/table precedence. IDs index this page only."""
-    lines=text.splitlines()
-    blocks=[]
-    def emit(kind,start,end,valid=True):
-        blocks.append(dict(id=f"o{len(blocks)}",kind=kind,lines=[start+1,end],
-                           text="\n".join(lines[start:end]),valid=valid))
-    def emit_table(start, end):
-        rows = table_rows("\n".join(lines[start:end]).strip())
-        emit("table", start, end, bool(rows))
-        if rows:
-            blocks[-1]["cells"] = rows
-    i=0
-    while i<len(lines):
-        s=lines[i].strip()
-        if not s:
-            i+=1
-            continue
-        start=i
-        i+=1
-        if s.startswith(("$$",r"\[")) or s.lower().startswith("<table"):
-            html=s.lower().startswith("<table")
-            end="</table>" if html else ("$$" if s.startswith("$$") else r"\]")
-            # A damaged opener is local to its block. Never consume the next
-            # paragraph, another display opener or an adjacent verified table.
-            while i < len(lines):
-                previous = lines[i-1].strip().lower()
-                if previous.endswith(end) and (i > start + 1 or len(s) > len(end)):
-                    break
-                following = lines[i].strip().lower()
-                if not following or (following != end and
-                        (following.startswith(("$$", r"\[", "<table")) or table_start(lines, i))):
-                    break
-                i += 1
-            if html:
-                emit_table(start, i)
-                continue
-            raw="\n".join(lines[start:i]).strip()
-            ok=raw.lower().endswith(end) and len(raw)>2*len(end)
-            if end=="$$":
-                ok=ok and raw.count("$$")==2
-            else:
-                ok=ok and raw.count(r"\[")==raw.count(r"\]")==1
-            emit("math",start,i,ok)
-        elif table_start(lines, i-1):
-            while i<len(lines) and "|" in lines[i] and not lines[i].strip().lower().startswith(("$$",r"\[","<table")):
-                i+=1
-            emit_table(start, i)
-        else:
-            while (i<len(lines) and lines[i].strip() and not table_start(lines,i)
-                   and not lines[i].strip().lower().startswith(("$$",r"\[","<table"))):
-                i+=1
-            emit("text",start,i)
-    return blocks
-
-def table_key(t):
-    """One shape-aware comparison for matches, repeats and column anchors."""
-    if t.get("table_issue"):
-        return None
-    if "cells" in t:
-        rows = t["cells"]
-    elif "valid" in t:
-        rows = table_rows(t["text"].strip())
-    else:
-        # Compatibility for hand-authored text-only blocks from the first trial.
-        rows = [line.split("|") for line in t["text"].splitlines()]
-    return tuple(tuple(" ".join(cell.split()) for cell in row) for row in rows)
-
-
-def compatible(n,o):
-    if not o["valid"] or n["kind"]!=o["kind"]:
-        return False
-    raw=o["text"].strip()
-    if n["kind"]=="math":
-        return verified_math(n.get("fingerprint",n["text"]),raw[2:-2])
-    grid = table_key(n)
-    return bool(grid) and grid == table_key(o)
-
 
 def inline_text(match, native):
     # Match a compact form such as x_i only if it occurs in the text layer.
@@ -209,7 +53,7 @@ def signature(t):
     if ocr and not t["valid"]:
         return "invalid", t["id"]
     if t["kind"] == "math":
-        body = t["text"].strip()[2:-2] if ocr else t.get("fingerprint", t["text"])
+        body = t.get("rendering", t["text"]).strip()[2:-2] if ocr else t.get("fingerprint", t["text"])
         return "math", math_plain(body) or ("unsupported", ocr, body)
     if t["kind"] == "table":
         return "table", table_key(t) or ("unsupported", ocr, t["text"])
@@ -218,7 +62,11 @@ def signature(t):
 
 def exact_anchor(native, ocr):
     """A normalized signature proposes a match. Moving it requires stronger evidence."""
+    if native.get("unverifiable"):
+        return False
     if native["kind"] != "text":
+        if "verified_for" in ocr:
+            return native["refs"] == ocr["verified_for"]
         return compatible(native, ocr)
     if len(tokens(native["text"])) > 400:
         return False
@@ -260,8 +108,24 @@ def column_order(a, b, counts):
 
 def span_score(x, y, left, right, blocks):
     """Check each component, so a long match cannot subsidize a short mismatch."""
-    if not x or len(x) != len(y) or len(x) > 400:
+    if not x or not y or max(len(x), len(y)) > 400:
         return 0
+    # Reconcile reversible spacing first, including opposite splits that cancel
+    # in total length. Score each physical block in aligned units. A boundary
+    # inside a word is never eligible for transfer in either direction.
+    if x != y:
+        mapping = spacing_map(x, y)
+        if mapping:
+            lmap = {end:k for k, (_,end,_,_) in enumerate(mapping,1)}
+            rmap = {stop:k for k, (_,_,_,stop) in enumerate(mapping,1)}
+            if not all(k in lmap for k in left) or not all(k in rmap for k in right):
+                return 0
+            left = [lmap[k] for k in left]
+            right = [rmap[k] for k in right]
+            x = tuple(x[i:end] for i,end,_,_ in mapping)
+            y = tuple(y[j:stop] for _,_,j,stop in mapping)
+        elif len(x) != len(y):
+            return 0
     # A common boundary is two independent matches. Let the path split here
     # so a bad projection on one side cannot invalidate its neighbour.
     if set(left[:-1]).intersection(right[:-1]):
@@ -290,7 +154,7 @@ def span_score(x, y, left, right, blocks):
     return sum(matches) / len(matches)
 
 
-def align(a,b):
+def align(a,b,ambiguous_indices=None):
     """Global monotone shortest path. Skip edges cover omissions on either side."""
     m,n=len(a),len(b)
     if max(m,n)>100 or sum(len(x["text"]) for x in a+b)>50000:
@@ -326,9 +190,12 @@ def align(a,b):
             def edge(u,v,cost,score=0):
                 dst=(i+u,j+v)
                 total=costs[i,j]+cost
-                if total<costs.get(dst,float("inf")):
-                    costs[dst]=total
-                    back[dst]=(i,j,u,v,score)
+                best = costs.get(dst,float("inf"))
+                if total < best - 1e-9:
+                    costs[dst] = total
+                    back[dst] = [(i,j,u,v,score)]
+                elif abs(total-best) <= 1e-9:
+                    back[dst].append((i,j,u,v,score))
             if i<m:
                 edge(1,0,.62)
             if j<n:
@@ -336,24 +203,27 @@ def align(a,b):
             if i==m or j==n or a[i]["kind"]!=b[j]["kind"]:
                 continue
             if a[i]["kind"]!="text":
-                # Reuse the grid keys for every candidate. Invalid and unsupported
-                # tables have distinct signatures on the two sides.
-                if a[i]["kind"] == "table":
+                if a[i].get("unverifiable") or a[i].get("table_issue"):
+                    continue
+                if "verified_for" in b[j]:
+                    matched = a[i]["refs"] == b[j]["verified_for"]
+                elif a[i]["kind"] == "table":
                     matched = native_keys[i] == ocr_keys[j]
                 else:
                     matched = compatible(a[i], b[j])
                 if matched:
                     edge(1,1,0,1)
                 continue
-            for u in range(1,min(LIMIT,m-i)+1):
+            for u in range(1,min(LINE_LIMIT,m-i)+1):
                 if a[i+u-1]["kind"]!="text":
                     break
                 x,left=span(0,i,u)
-                for v in range(1,min(LIMIT,n-j)+1):
+                max_v = LINE_LIMIT if u == 1 else (1 if u > LIMIT else LIMIT)
+                for v in range(1,min(max_v,n-j)+1):
                     if b[j+v-1]["kind"]!="text":
                         break
                     y,right=span(1,j,v)
-                    if len(x) != len(y):
+                    if (max(u,v)>LIMIT and x!=y) or abs(len(x)-len(y))>2:
                         continue
                     if (any(k in anchors and not j <= anchors[k] < j+v for k in range(i,i+u))
                             or any(k in reverse and not i <= reverse[k] < i+u for k in range(j,j+v))):
@@ -361,57 +231,147 @@ def align(a,b):
                     sim = span_score(x, y, left, right, a[i:i+u])
                     if sim>=MIN_SCORE:
                         edge(u,v,(1-sim)*(u+v)+.09*(u+v-2),sim)
+    if ambiguous_indices is not None:
+        # Walk the optimal predecessor DAG once. Different orders of identical
+        # skip operations are equivalent. Different assignments are not.
+        stack, visited, assigned = [(m,n)], set(), {}
+        while stack:
+            node = stack.pop()
+            if node in visited:
+                continue
+            visited.add(node)
+            for i,j,u,v,_ in back.get(node,()):
+                stack.append((i,j))
+                for side, start, size, other in ((0,i,u,(j,v) if v else None),
+                                                  (1,j,v,(i,u) if u else None)):
+                    for k in range(start, start+size):
+                        slot = (side,k)
+                        if assigned.setdefault(slot,other) != other:
+                            ambiguous_indices.add(slot)
     path=[]
     while m or n:
-        step=back[m,n]
+        step=back[m,n][0]
         path.append(step)
         m,n=step[:2]
     return path[::-1]
 
+def isolated_gaps(path, a, b):
+    """Diagnose omissions without assigning an OCR ID twice or changing the text."""
+    annotations = {}
+    gap = []
+    for i, j, u, v, _ in [*path, (0, 0, 1, 1, 0)]:
+        if not u or not v:
+            gap.append((i, j, u, v))
+            continue
+        if len(gap) == 2 and gap[0][2] != gap[1][2]:
+            left = next(x for x, _, l, _ in gap if l)
+            right = next(y for _, y, _, r in gap if r)
+            n, o = a[left], b[right]
+            if n["kind"] == o["kind"] == "text" and not n["joins"]:
+                edits = gap_diagnostic(n["text"], unmark(o["text"]))
+                if edits:
+                    annotations[right] = dict(candidate_refs=n["refs"], diagnostic_edits=edits)
+        gap = []
+    return annotations
+
+
 def project(a,b):
-    """Copy native slices at verified OCR boundaries. Return None on unsafe edits."""
+    """Project only uniquely anchored cuts. OCR never supplies ordinary words."""
     native = a[0]["text"]
     for block in a[1:]:
         following = block["text"]
         separator = "" if re.match(r"[\u3400-\u9fff]{2}",native[-1:]+following[:1]) else " "
         native += separator + following
-    nt=list(TOKEN.finditer(native))
-    ot=[t for x in b for t in tokens(unmark(x["text"], native))]
-    if len(nt)!=len(ot) or not nt:
-        return None
-    x=[key(t.group()) for t in nt]
-    y=[key(t) for t in ot]
-    # An insertion plus deletion can have equal total length. Refuse shifted spans.
-    if x != y and any(op in ("insert","delete") or (op=="replace" and (i2-i!=j2-j or i2-i>2))
-           for op,i,i2,j,j2 in SequenceMatcher(None,x,y,autojunk=False).get_opcodes()):
-        return None
-    edits=[{"token":i,"native":t.group(),"ocr":ot[i],"offset":list(t.span())}
-           for i,t in enumerate(nt) if t.group()!=ot[i]]
-    if len(edits)>max(1,len(nt)//4):
-        return None
-    cuts=[]
-    replacements=[]
-    cursor=0
-    for k,block in enumerate(b):
-        s=block["text"]
-        if k and (cursor==0 or cursor>=len(nt)):
+    nt = list(TOKEN.finditer(native))
+    ot = []
+    bounds = []
+    for block in b:
+        start = len(ot)
+        ot.extend(tokens(unmark(block["text"],native)))
+        if len(ot) == start:
             return None
-        if k and re.search(r"[.!?。！？][”’\"]?$",b[k-1]["text"]):
-            if x[cursor-1]!=y[cursor-1] or x[cursor]!=y[cursor]:
+        bounds.append((start, len(ot)))
+    if not nt:
+        return None
+    original = [t.group() for t in nt]
+    x, y = [key(t) for t in original], [key(t) for t in ot]
+    spans = None if x == y else spacing_map(x, y)
+    if spans is None:
+        if len(x) != len(y):
+            return None
+        # Equal length can still hide a shift, a dropped number or a moved phrase.
+        if x != y and any(op in ("insert","delete") or
+                (op=="replace" and (i2-i!=j2-j or i2-i>2))
+                for op,i,i2,j,j2 in SequenceMatcher(None,x,y,autojunk=False).get_opcodes()):
+            return None
+        spans = [(i,i+1,i,i+1) for i in range(len(x))]
+    edits = []
+    # Map OCR boundaries to native coordinates. No cut inside a split word.
+    boundary = {0:0}
+    anchored = set()
+    for i, end, j, stop in spans:
+        boundary[stop] = end
+        if end-i == stop-j == 1 and x[i] == y[j]:
+            anchored.add(j)
+        if original[i:end] != ot[j:stop]:
+            lo, hi = nt[i].start(), nt[end-1].end()
+            edits.append(dict(token=i, native=native[lo:hi], ocr=" ".join(ot[j:stop]),
+                              offset=[lo,hi], native_tokens=[i,end], ocr_tokens=[j,stop]))
+    # A second occurrence of a compound elsewhere in the matched group is
+    # not evidence for the repaired position. Require a one-to-one witness.
+    repaired = {key(word) for block in a for _,word in block.get("joins",[])}
+    if repaired and any(x[i] in repaired and (j not in anchored or end-i != 1 or stop-j != 1)
+                        for i,end,j,stop in spans):
+        return None
+    if len(edits) > max(1, len(spans)//4):
+        return None
+    # A correct long paragraph cannot vouch for a completely unrelated short
+    # heading in the same many-to-many candidate. Check support on both sides.
+    native_cursor = 0
+    for block in a:
+        stop = native_cursor + len(tokens(block["text"]))
+        if not any(i >= native_cursor and end <= stop and j in anchored
+                   for i,end,j,_ in spans):
+            return None
+        native_cursor = stop
+    cuts, replacements = [], []
+    for k, (block, (cursor, limit)) in enumerate(zip(b, bounds)):
+        s = block["text"]
+        if (cursor not in boundary or limit not in boundary
+                or not any(k in anchored for k in range(cursor,limit))):
+            return None
+        if k and re.search(r"[.!?。！？][”’\"]?$", b[k-1]["text"]):
+            if not {cursor-1, cursor} <= anchored:
                 return None
-            cuts.append((nt[cursor-1].end(),nt[cursor].start(),"\n\n"))
-        if "$" in INLINE.sub("",s) or r"\(" in INLINE.sub("",s) or r"\)" in INLINE.sub("",s):
+            pos = boundary[cursor]
+            cuts.append((nt[pos-1].end(), nt[pos].start(), "\n\n"))
+        rest = INLINE.sub("", s)
+        if re.search(r"</?table\b", rest, re.I) or any(marker in rest for marker in ("$",r"\(",r"\)",r"\[",r"\]")):
             return None
+        # Use the same script aliases for comparison and offset tracking.
+        # Prefix token counts are unsafe for a$1$ 1, which unmarks to a1 1.
+        plain_tokens = list(TOKEN.finditer(unmark(s,native)))
+        starts = {t.start(): cursor+k for k,t in enumerate(plain_tokens)}
+        ends = {t.end(): cursor+k+1 for k,t in enumerate(plain_tokens)}
+        removed = 0
         for match in INLINE.finditer(s):
-            start=cursor+len(tokens(unmark(s[:match.start()], native)))
-            end=start+len(tokens(inline_text(match, native)))
-            if not start or end>=len(nt) or start>=end or x[start-1:end+1]!=y[start-1:end+1]:
+            body = match[1] or match[2]
+            if not valid_inline(body):
                 return None
-            lo,hi=nt[start].start(),nt[end-1].end()
-            if not verified_math(native[lo:hi], match[1] or match[2]):
+            p = match.start()-removed
+            alias = inline_text(match, native)
+            removed += len(match.group())-len(alias)
+            start = starts.get(p + len(alias)-len(alias.lstrip()))
+            end = ends.get(p + len(alias.rstrip()))
+            if start is None or end is None:
                 return None
-            replacements.append((lo,hi,match.group()))
-        cursor+=len(tokens(unmark(s, native)))
+            if (start>=end or end>limit or not set(range(start-1,end+1)) <= anchored
+                    or start not in boundary or end not in boundary):
+                return None
+            lo, hi = nt[boundary[start]].start(), nt[boundary[end]-1].end()
+            if not verified_math(native[lo:hi],body):
+                return None
+            replacements.append((lo, hi, match.group()))
     projection = None
     if any("fingerprint" in t for t in a):
         # Never emit inferred script markers as ordinary prose. Every marker
@@ -422,42 +382,54 @@ def project(a,b):
         projection = native
     for lo,hi,val in sorted(cuts+replacements,reverse=True):
         native=native[:lo]+val+native[hi:]
-    return native,edits,replacements,cuts,projection
+    return native,edits,replacements,cuts,projection,compact_map(spans, original, ot)
 
-def fuse(blocks,ocr):
+
+def fuse(blocks,ocr,*,plain_tesseract=False):
     # Bound expensive parsing and witness searches before processing huge pages.
     over_budget = len(blocks) > 100 or len(ocr) + sum(len(t["text"]) for t in blocks) > 50000
-    if over_budget:
+    b = [] if over_budget else parse(ocr, read_table=table_rows)
+    if plain_tesseract and not over_budget:
+        b = verify_plain(blocks,b)
+    if over_budget or len(b)>100:
         items = [dict(kind=t["kind"], text=t["text"], source="native_fallback",
                       refs=t["refs"], ocr=[], reason="alignment_budget", score=0, joins=[])
                  for t in blocks]
         rejected = [dict(id="o0", kind="page", text=ocr, valid=False,
                          lines=[1, len(ocr.splitlines())])] if ocr else []
         return items, rejected, [dict(id=t["id"], reason="alignment_budget") for t in rejected]
-    raw=parse(ocr)
+    raw = b
     a=[]
     for t in blocks:
         text,joins=cleanup(t.get("fingerprint",t["text"]),ocr) if t["kind"]=="text" else (t["text"],[])
         a.append(dict(t,text=text,joins=joins))
     counts=[Counter(map(signature,seq)) for seq in (a,raw)]
-    b = column_order(a, raw, counts) if len(raw) <= 100 else raw
+    b = column_order(a, raw, counts)
     def ambiguous(t):
         sig=signature(t)
         return max(c[sig] for c in counts)>1 and counts[0][sig]!=counts[1][sig]
     out=[]
     excluded=[]
-    for i,j,u,v,score in align(a,b):
+    ties=set()
+    path=align(a,b,ties)
+    diagnostics=isolated_gaps(path,a,b)
+    for i,j,u,v,score in path:
         left,right=a[i:i+u],b[j:j+v]
         if not u:
-            excluded.append(dict(id=b[j]["id"],reason="unmatched_ocr"))
+            reason = "ambiguous_alignment" if (1,j) in ties else "unmatched_ocr"
+            excluded.append(dict(id=b[j]["id"],reason=reason,**diagnostics.get(j,{})))
             continue
         reason=None
         if a[i].get("table_issue"):
             reason = a[i]["table_issue"]
         elif any(ambiguous(t) for t in left+right):
             reason="ambiguous_repeat"
+        elif (any((0,k) in ties for k in range(i,i+u))
+              or any((1,k) in ties for k in range(j,j+v))):
+            reason="ambiguous_alignment"
         elif not v:
-            reason="unmatched_native" if a[i]["kind"]=="text" else "structure_unverified"
+            reason = ("overlap_conflict" if a[i].get("unverifiable") else
+                      "unmatched_native" if a[i]["kind"]=="text" else "structure_unverified")
         elif a[i]["kind"]=="text":
             # A repair is permitted only with evidence inside this aligned span.
             local=" ".join(t["text"] for t in right)
@@ -481,10 +453,14 @@ def fuse(blocks,ocr):
         if any(t.get("order_repaired") for t in right):
             item["order_repaired"] = True
         if a[i]["kind"]=="text":
-            text,edits,inline,cuts,projection=result
-            item.update(text=text,source="native_words_ocr_layout",conflicts=edits,inline=inline,cuts=cuts)
+            text,edits,inline,cuts,projection,mapping=result
+            item.update(text=text,source="native_words_ocr_layout",conflicts=edits,inline=inline,cuts=cuts,
+                        token_alignment=mapping)
             if projection is not None:
                 item["projection"] = projection
+        elif "verified_for" in b[j]:
+            item.update(text=b[j]["rendering"], source="native_verified_structure",
+                        reason="plain_ocr_verified")
         else:
             item.update(text=b[j]["text"],source="ocr_structure")
         out.append(item)

@@ -68,3 +68,25 @@ class LocalTests(unittest.TestCase):
     def test_truncation_quarantined(self):
         self.replies(finish="length")
         self.assertTrue(omlx(b"png", "glm", 150)["degenerate"])
+
+    def test_escaped_key_echo_is_rejected_before_scoring(self):
+        key = 'fixture"test-key'
+        with patch.dict(os.environ, {"OMLX_API_KEY": key}):
+            self.response.read.return_value = json.dumps({"choices":[{"content":key}]}).encode()
+            with self.assertRaises(LocalError) as failure:
+                request("/v1/models")
+            self.assertNotIn(key, str(failure.exception))
+
+    def test_model_must_not_be_a_url(self):
+        with self.assertRaises(LocalError):
+            omlx(b"png", "glm", 150, model="https://invalid.example/model")
+        self.factory.assert_not_called()
+
+    def test_receipt_metadata_cannot_carry_url_or_header(self):
+        from run import validate
+        self.replies()
+        r = omlx(b"png", "glm", 150)
+        for change in [dict(model="https://invalid.example"), dict(runtime="Bearer dummy"),
+                       dict(quant="8bit\nheader"), dict(engine=" Cloud.fake")]:
+            with self.assertRaises(ValueError):
+                validate(dict(r, **change))
