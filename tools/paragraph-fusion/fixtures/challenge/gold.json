@@ -1,0 +1,42 @@
+[
+  [
+    "Contrasts across two independent cohorts",
+    "The first cohort selected a response. Counts are shown below.",
+    "| Option | Count |\n| --- | --- |\n| Early | 21 |\n| Late | 18 |",
+    "The total was checked twice.",
+    "The second cohort used parallel items. The model included a constant.",
+    "$$z = 3x + 2$$",
+    "We held the other terms fixed.",
+    "Both cohorts used the same instructions and completed the study in the same week.",
+    "A second coder reviewed the records. The labels were retained.",
+    "The validation sample was independent. No cutoff was changed."
+  ],
+  [
+    "Protocol deviations",
+    "The assessment was completed on the same day.",
+    "The sample size was fixed before data collection.",
+    "We use $x_i$ for a score after the assessment ended."
+  ],
+  [
+    "Sensitivity to missing observations",
+    "The replication did not detect a change in the primary outcome.",
+    "The adjusted contrast is given below.",
+    "$$q = 12 - 3$$",
+    "| Stage | Count |\n| --- | --- |\n| Initial | 36 |\n| Repeat | 32 |",
+    "The same scale was used for every participant."
+  ],
+  [
+    "Item 01 was scored. Item 02 was scored. Item 03 was scored. Item 04 was scored. Item 05 was scored. Item 06 was scored.",
+    "Item 07 was scored. Item 08 was scored. Item 09 was scored. Item 10 was scored. Item 11 was scored. Item 12 was scored.",
+    "Item 13 was scored. Item 14 was scored. Item 15 was scored. Item 16 was scored. Item 17 was scored. Item 18 was scored.",
+    "Item 19 was scored. Item 20 was scored. Item 21 was scored. Item 22 was scored. Item 23 was scored. Item 24 was scored.",
+    "Item 25 was scored. Item 26 was scored. Item 27 was scored. Item 28 was scored. Item 29 was scored. Item 30 was scored.",
+    "Item 31 was scored. Item 32 was scored. Item 33 was scored. Item 34 was scored. Item 35 was scored. Item 36 was scored.",
+    "Item 37 was scored. Item 38 was scored. Item 39 was scored. Item 40 was scored. Item 41 was scored. Item 42 was scored.",
+    "Item 43 was scored. Item 44 was scored. Item 45 was scored. Item 46 was scored. Item 47 was scored. Item 48 was scored."
+  ],
+  [
+    "作答紀錄",
+    "受試者先完成練習，接著回答兩個問題。"
+  ]
+]

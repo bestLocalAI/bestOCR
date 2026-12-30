@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bestOCR document v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "pdf_page_count", "pages"],
+  "properties": {
+    "format": {"const": "bestocr.document"},
+    "version": {"const": 2},
+    "pdf_page_count": {"type": ["integer", "null"], "minimum": 1, "maximum": 9007199254740991},
+    "pages": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/page"}}
+  },
+  "$defs": {
+    "flags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "route", "review", "issues", "blocks"],
+      "properties": {
+        "page": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "route": {"enum": ["text_direct", "render_suspect_pages", "ocr_full"]},
+        "review": {"type": "boolean"},
+        "issues": {"$ref": "#/$defs/flags"},
+        "blocks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/block"}}
+      },
+      "if": {"properties": {"review": {"const": false}}},
+      "then": {
+        "properties": {
+          "issues": {"maxItems": 0},
+          "blocks": {"items": {"properties": {"review_reasons": {"maxItems": 0}}}}
+        }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text", "markup", "source", "item_index", "output_range", "review_reasons"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^p[1-9][0-9]*-b[1-9][0-9]*$"},
+        "kind": {"enum": ["heading", "paragraph", "math", "table", "scan"]},
+        "text": {"type": "string", "pattern": "\\S"},
+        "markup": {"enum": ["plain", "inline_latex", "markdown", "html", "latex", "verbatim"]},
+        "source": {"enum": ["native", "native_fallback", "native_words_ocr_layout", "ocr_structure", "native_verified_structure", "ocr_page"]},
+        "item_index": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "output_range": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+        },
+        "review_reasons": {"$ref": "#/$defs/flags"},
+        "inline_math": {
+          "type": "array", "minItems": 1,
+          "items": {"$ref": "#/$defs/block/properties/output_range"}
+        },
+        "latex": {"type": "string", "pattern": "\\S"},
+        "cells": {
+          "type": "array", "minItems": 2,
+          "items": {"type": "array", "minItems": 2, "items": {"type": "string"}}
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"markup": {"const": "inline_latex"}}},
+          "then": {"required": ["inline_math"], "properties": {"source": {"const": "native_words_ocr_layout"}}},
+          "else": {"not": {"required": ["inline_math"]}}
+        },
+        {
+          "if": {"properties": {"source": {"enum": ["native_fallback", "native_verified_structure"]}}},
+          "then": {"properties": {"review_reasons": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"markup": {"const": "latex"}}},
+          "then": {"required": ["latex"]},
+          "else": {"not": {"required": ["latex"]}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "table"}, "markup": {"enum": ["html", "markdown"]}}},
+          "then": {"required": ["cells"]},
+          "else": {"not": {"required": ["cells"]}}
+        }
+      ],
+      "oneOf": [
+        {"properties": {
+          "kind": {"enum": ["paragraph", "heading"]}, "markup": {"enum": ["plain", "inline_latex"]},
+          "source": {"enum": ["native", "native_words_ocr_layout", "native_fallback"]}
+        }},
+        {"properties": {
+          "kind": {"const": "scan"}, "markup": {"const": "verbatim"}, "source": {"const": "ocr_page"}
+        }},
+        {"properties": {
+          "kind": {"enum": ["math", "table"]}, "markup": {"const": "plain"},
+          "source": {"enum": ["native", "native_fallback"]}
+        }},
+        {"properties": {
+          "kind": {"const": "math"}, "markup": {"const": "latex"},
+          "source": {"enum": ["ocr_structure", "native_verified_structure"]}
+        }},
+        {"properties": {
+          "kind": {"const": "table"}, "markup": {"enum": ["markdown", "html"]},
+          "source": {"enum": ["ocr_structure", "native_verified_structure"]}
+        }}
+      ]
+    }
+  }
+}

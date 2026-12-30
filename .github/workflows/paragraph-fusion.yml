@@ -1,0 +1,91 @@
+name: Paragraph fusion
+on:
+  pull_request:
+    paths:
+      - 'Sources/BestOCRKit/Fusion/**'
+      - 'Sources/bestocr-fuse/**'
+      - 'Sources/BestOCRKit/Triage/**'
+      - 'Package.swift'
+      - 'Tests/BestOCRKitTests/ParagraphFusionBridgeTests.swift'
+      - 'tools/paragraph-fusion/**'
+      - '.github/workflows/paragraph-fusion.yml'
+permissions:
+  contents: read
+concurrency:
+  group: paragraph-fusion-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Exercise the synthetic corpus
+        working-directory: tools/paragraph-fusion
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest -v
+      - name: Replay real worker JSON through the Foundation bridge
+        working-directory: tools/paragraph-fusion
+        run: |
+          swiftc -swift-version 6 -parse-as-library ../../Sources/BestOCRKit/Triage/TriageReport.swift ../../Sources/BestOCRKit/Fusion/ParagraphFusionBridge.swift ../../Sources/BestOCRKit/Fusion/BestOCRDocument.swift BridgeReplay.swift -o "$RUNNER_TEMP/replay"
+          for suite in paper challenge; do
+            python evaluate.py --suite "$suite" --replay-tesseract --out "$RUNNER_TEMP/$suite"
+            python test_wire.py "$RUNNER_TEMP/$suite"
+            "$RUNNER_TEMP/replay" "$RUNNER_TEMP/$suite"
+          done
+  regression:
+    runs-on: macos-15
+    env:
+      # Keep coverage on the minimum macOS. The default Xcode 16.4 lacks Swift 6.2.3.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Exercise the synthetic corpus
+        working-directory: tools/paragraph-fusion
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest -v
+      - name: Build Swift CLI and test BestOCRKit
+        run: |
+          swift --version
+          swift build --product bestocr-fuse
+          swift test --filter ParagraphFusionBridgeTests
+      - name: Smoke test real triage and local recognition
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew install poppler tesseract
+          worker="$PWD/tools/paragraph-fusion"
+          swift run --skip-build bestocr-fuse "$(command -v python)" "$worker" "$worker/fixtures/paper.pdf" "$RUNNER_TEMP/smoke" tesseract
+          python - "$RUNNER_TEMP/smoke/fusion.json" <<'PY'
+          import json, pathlib, sys
+          pages = json.loads(pathlib.Path(sys.argv[1]).read_text())['pages']
+          assert [p['page'] for p in pages] == list(range(1, 9))
+          assert pages[0]['route'] == 'render_suspect_pages'
+          assert pages[1]['route'] == 'text_direct'
+          assert pages[2]['items'][0]['source'] == 'ocr_page'
+          assert all(p['text'].strip() and not p['issues'] for p in pages)
+          PY
+
+          swift run --skip-build bestocr-fuse "$(command -v python)" "$worker" "$worker/fixtures/paper.pdf" "$RUNNER_TEMP/subset" tesseract --pages 4,2
+          python - "$RUNNER_TEMP/subset/fusion.json" <<'PY'
+          import json, pathlib, sys
+          pages = json.loads(pathlib.Path(sys.argv[1]).read_text())['pages']
+          assert [(p['page'], p['needs_ocr']) for p in pages] == [(2, False), (4, True)]
+          assert pages[0]['condition'] is None and pages[1]['condition']['platform'] == 'tesseract'
+          PY
+          for result in "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/subset"; do
+            python "$worker/document.py" "$result/fusion.json" --check "$result/document.json" --markdown "$result/transcript.md"
+          done

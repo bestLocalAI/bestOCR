@@ -1,0 +1,180 @@
+{
+  "scripted": {
+    "raw_requested": {
+      "pages": 6,
+      "exact": 2,
+      "token_edits": 23,
+      "gold_tokens": 273,
+      "ter": 0.08425,
+      "ordered_exact_blocks": 19,
+      "gold_blocks": 26,
+      "output_blocks": 25
+    },
+    "fused_requested": {
+      "pages": 6,
+      "exact": 6,
+      "token_edits": 0,
+      "gold_tokens": 273,
+      "ter": 0.0,
+      "ordered_exact_blocks": 26,
+      "gold_blocks": 26,
+      "output_blocks": 26
+    },
+    "fused_document": {
+      "pages": 8,
+      "exact": 8,
+      "token_edits": 0,
+      "gold_tokens": 324,
+      "ter": 0.0,
+      "ordered_exact_blocks": 33,
+      "gold_blocks": 33,
+      "output_blocks": 33
+    },
+    "review_pages": [
+      1,
+      4,
+      5,
+      7
+    ],
+    "unmatched_ocr": 2,
+    "native_fallbacks": 4,
+    "conflicts": 4,
+    "structure_sources": {
+      "ocr_structure": 5,
+      "native_verified_structure": 0
+    },
+    "confirmed_content": 5,
+    "accepted_wrong_content": 0,
+    "exact_protected": 5,
+    "total_protected": 5
+  },
+  "tesseract": {
+    "raw_requested": {
+      "pages": 6,
+      "exact": 1,
+      "token_edits": 139,
+      "gold_tokens": 273,
+      "ter": 0.50916,
+      "ordered_exact_blocks": 14,
+      "gold_blocks": 26,
+      "output_blocks": 24
+    },
+    "fused_requested": {
+      "pages": 6,
+      "exact": 2,
+      "token_edits": 93,
+      "gold_tokens": 273,
+      "ter": 0.34066,
+      "ordered_exact_blocks": 18,
+      "gold_blocks": 26,
+      "output_blocks": 26
+    },
+    "fused_document": {
+      "pages": 8,
+      "exact": 4,
+      "token_edits": 93,
+      "gold_tokens": 324,
+      "ter": 0.28704,
+      "ordered_exact_blocks": 25,
+      "gold_blocks": 33,
+      "output_blocks": 33
+    },
+    "review_pages": [
+      1,
+      4,
+      5,
+      7,
+      8
+    ],
+    "unmatched_ocr": 8,
+    "native_fallbacks": 9,
+    "conflicts": 0,
+    "structure_sources": {
+      "ocr_structure": 0,
+      "native_verified_structure": 2
+    },
+    "confirmed_content": 2,
+    "accepted_wrong_content": 0,
+    "exact_protected": 1,
+    "total_protected": 5
+  },
+  "suspect_only": {
+    "pages": [
+      1,
+      4,
+      5,
+      7,
+      8
+    ],
+    "geometry_native": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 108,
+      "gold_tokens": 263,
+      "ter": 0.41065,
+      "ordered_exact_blocks": 15,
+      "gold_blocks": 24,
+      "output_blocks": 24
+    },
+    "geometry_formatted": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 89,
+      "gold_tokens": 263,
+      "ter": 0.3384,
+      "ordered_exact_blocks": 16,
+      "gold_blocks": 24,
+      "output_blocks": 24
+    },
+    "pdftotext_layout": {
+      "pages": 5,
+      "exact": 0,
+      "token_edits": 137,
+      "gold_tokens": 263,
+      "ter": 0.52091,
+      "ordered_exact_blocks": 8,
+      "gold_blocks": 24,
+      "output_blocks": 30
+    },
+    "scripted_raw": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 23,
+      "gold_tokens": 263,
+      "ter": 0.08745,
+      "ordered_exact_blocks": 17,
+      "gold_blocks": 24,
+      "output_blocks": 23
+    },
+    "scripted_fused": {
+      "pages": 5,
+      "exact": 5,
+      "token_edits": 0,
+      "gold_tokens": 263,
+      "ter": 0.0,
+      "ordered_exact_blocks": 24,
+      "gold_blocks": 24,
+      "output_blocks": 24
+    },
+    "tesseract_raw": {
+      "pages": 5,
+      "exact": 0,
+      "token_edits": 139,
+      "gold_tokens": 263,
+      "ter": 0.52852,
+      "ordered_exact_blocks": 12,
+      "gold_blocks": 24,
+      "output_blocks": 22
+    },
+    "tesseract_fused": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 93,
+      "gold_tokens": 263,
+      "ter": 0.35361,
+      "ordered_exact_blocks": 16,
+      "gold_blocks": 24,
+      "output_blocks": 24
+    }
+  }
+}

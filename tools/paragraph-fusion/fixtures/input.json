@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "per_page_routes": {
+    "1": "text_direct",
+    "2": "ocr_full",
+    "3": "ocr_full",
+    "4": "render_suspect_pages",
+    "5": "render_suspect_pages",
+    "6": "text_direct",
+    "7": "render_suspect_pages",
+    "8": "text_direct"
+  },
+  "ocr": {
+    "8": {
+      "text": "A ratio of totals\n\nWe divided the two quantities.\n\n$$\nR = \\frac{a + b}{c + d}\n$$\n\nBoth terms were measured at baseline.",
+      "degenerate": false,
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-1",
+      "quant": "none",
+      "dpi": 150
+    },
+    "1": {
+      "text": "An experimental study of effort bel1efs.\n\nEarly success can change how students interpret later feedback.\n\nThe estirnated slope was positive\n\nin both groups.\n\nA follow-up analysis used 12O observations.\n\n$$\ny = 2x + 1\n$$\n\n| Group | N |\n| --- | --- |\n| A | 70 |\n| B | 50 |\n\nThe two groups completed the same task.",
+      "degenerate": false,
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-1",
+      "quant": "none",
+      "dpi": 150
+    },
+    "3": {
+      "text": "Scanned appendix\n\nThe original scan contains no text layer.",
+      "degenerate": false,
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-1",
+      "quant": "none",
+      "dpi": 150
+    },
+    "4": {
+      "text": "Results\n\nThe mean score rose from 12 to 15 after practice.\n\n<table>\n<tr><th>Time</th><th>Mean</th></tr>\n<tr><td>Pre</td><td>12</td></tr>\n<tr><td>Post</td><td>15</td></tr>\n</table>\n\nA new cohort of patients entered a different trial.",
+      "degenerate": false,
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-1",
+      "quant": "none",
+      "dpi": 150
+    },
+    "5": {
+      "text": "Repeated measures\n\nThe same prompt was shown twice.\n\nA separate sample completed the task.",
+      "degenerate": false,
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-1",
+      "quant": "none",
+      "dpi": 150
+    },
+    "7": {
+      "text": "Estimation\n\nWe use $x_i$ for the observed sc0re.\n\n\\[\nz = x + 3\n\\]\n\nThe sensitivity analysis retained the original labels.",
+      "degenerate": false,
+      "engine": "fixture.synthetic",
+      "platform": "synthetic",
+      "model": "scripted",
+      "runtime": "fixture-1",
+      "quant": "none",
+      "dpi": 150
+    }
+  }
+}
