@@ -1,3 +1,5 @@
+import Foundation
+@testable import BestOCRKit
 import Testing
 @testable import BestOCRMCPCore
 
@@ -18,6 +20,37 @@ struct SingleFlightTests {
             }
         }
         #expect(await recorder.maxConcurrent == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func visionTimeoutReleasesAlreadyQueuedWork() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let script = dir.appendingPathComponent("stuck")
+        try "#!/bin/sh\nexec /bin/sleep 30\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let gate = SingleFlight()
+        let (started, ready) = AsyncStream<Void>.makeStream()
+        let start = ContinuousClock.now
+        let first = Task {
+            try await gate.run {
+                ready.yield()
+                ready.finish()
+                return try await VisionEngine(worker: script, timeout: 0.5).recognize(
+                    OCRRequest(pages: [.init(pageNumber: 7, url: dir)]))
+            }
+        }
+        for await _ in started { break }
+        let second = try await gate.run { 42 }
+        #expect(second == 42)
+        #expect(start.duration(to: .now) < .seconds(10))
+        do {
+            _ = try await first.value
+            Issue.record("expected Vision to time out")
+        } catch let error as OCREngineError {
+            #expect(error.message.contains("page 7: timed out"))
+        }
     }
 
     @Test func failedOperationDoesNotWedgeQueue() async throws {

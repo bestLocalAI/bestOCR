@@ -22,6 +22,12 @@ public actor BestOCRMCPServer {
     /// the poll call cannot itself become the unbounded block it avoids.
     static let resultWaitCap: Duration = .seconds(25)
 
+    /// Only the executable entry point may opt in to re-executing itself.
+    package static func serve() async {
+        VisionEngine.enableWorker()
+        await BestOCRMCPServer().run()
+    }
+
     public init(registry: EngineRegistry = .standard(),
                 runLog: RunLog = .default(),
                 evidenceURL: URL = EvidenceStore.defaultURL()) {

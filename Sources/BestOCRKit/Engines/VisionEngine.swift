@@ -1,7 +1,6 @@
 import Foundation
-import Vision
 
-/// Apple Vision framework engine — in-process, zero-dependency, always
+/// Apple Vision framework engine — one isolated process per page, always
 /// available on macOS (spec §5.4: screenshots, quick single images, zh-Hant/ja).
 /// Uses VNRecognizeTextRequest for the macOS-14 floor; deprecation warnings
 /// under newer SDKs are accepted for M1.
@@ -16,7 +15,18 @@ public struct VisionEngine: OCREngine {
                            memoryClass: .light)
     }
 
-    public init() {}
+    private let host: URL?
+    private let timeout: TimeInterval
+
+    public init() {
+        host = VisionWorker.executable.withLock { $0 }
+        timeout = VisionWorker.timeout(ProcessInfo.processInfo.environment)
+    }
+
+    init(worker: URL, timeout: TimeInterval) {
+        self.host = worker
+        self.timeout = timeout
+    }
 
     public func probe() async -> EngineAvailability {
         .available   // OS framework — present on every supported macOS
@@ -33,20 +43,19 @@ public struct VisionEngine: OCREngine {
         var pageResults: [PageResult] = []
         for page in request.pages {
             let t0 = ProcessInfo.processInfo.systemUptime
-            let vnRequest = VNRecognizeTextRequest()
-            vnRequest.recognitionLevel = .accurate
-            vnRequest.usesLanguageCorrection = true
-            vnRequest.recognitionLanguages = Self.visionLanguages(request.languages)
-            let handler = VNImageRequestHandler(url: page.url)
+            try Task.checkCancellation()
+            let text: String
             do {
-                try handler.perform([vnRequest])
+                text = try await VisionWorker.recognize(
+                    page.url, languages: Self.visionLanguages(request.languages),
+                    host: host, timeout: timeout)
             } catch {
-                throw OCREngineError(engine: id,
-                                     message: "page \(page.pageNumber): \(error.localizedDescription)")
+                try Task.checkCancellation()
+                let reason = error is Subprocess.TimeoutError
+                    ? "timed out after \(timeout)s" : error.localizedDescription
+                throw OCREngineError(engine: id, message: "page \(page.pageNumber): \(reason)")
             }
-            let text = (vnRequest.results ?? [])
-                .compactMap { $0.topCandidates(1).first?.string }
-                .joined(separator: "\n")
+            try Task.checkCancellation()
             let seconds = ProcessInfo.processInfo.systemUptime - t0
             pageResults.append(PageResult(page: page.pageNumber, text: text,
                                           seconds: seconds,

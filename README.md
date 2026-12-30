@@ -186,6 +186,25 @@ is a quick way to confirm the Xcode toolchain builds cleanly.
 
 ## Usage
 
+### Vision deadlines
+
+The CLI and MCP server run Apple Vision in a fresh local child process
+for each page. The default deadline is 60 seconds per page. Set
+`BESTOCR_VISION_TIMEOUT` to a finite number of seconds between 0.001 and
+86400 to override it. Invalid values use the default. A timeout terminates
+the worker and identifies the original page. An explicitly selected
+`vision` run fails, `auto` tries the next engine, and `consensus` records
+the reason for skipping Vision. The time reported for each page includes
+worker startup.
+
+A Swift executable embedding BestOCRKit can opt in by calling
+`VisionEngine.enableWorker()` before parsing arguments and creating engines.
+Without that registration, the library bounds the caller's wait but cannot
+terminate an in-process framework call. It permits only one such call
+at a time so a stall does not accumulate additional Vision threads.
+
+### Commands
+
 ```bash
 bestocr list-engines                            # probe table + install hints
 bestocr triage doc.pdf --divergence             # does this need OCR? route + suspect pages

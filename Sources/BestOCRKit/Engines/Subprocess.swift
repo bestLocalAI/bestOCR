@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Minimal subprocess runner with timeout — the shared mechanism for CLI-tool
@@ -24,12 +25,23 @@ public enum Subprocess {
 
     public static func run(_ executable: URL, arguments: [String],
                            timeout: TimeInterval = 120) throws -> Result {
+        try run(executable, arguments: arguments, timeout: timeout, isolatedWorker: false)
+    }
+
+    static func run(_ executable: URL, arguments: [String], timeout: TimeInterval,
+                    isolatedWorker: Bool) throws -> Result {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
         let outPipe = Pipe(), errPipe = Pipe()
         process.standardOutput = outPipe
         process.standardError = errPipe
+
+        if isolatedWorker { process.standardInput = FileHandle.nullDevice }
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        // A launch failure must not leave readers blocked on unopened pipes.
+        try process.run()
 
         let outBox = DataBox(), errBox = DataBox()
         let readGroup = DispatchGroup()
@@ -49,14 +61,25 @@ public enum Subprocess {
             readGroup.leave()
         }
 
-        let done = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in done.signal() }
-        try process.run()
-        if done.wait(timeout: .now() + timeout) == .timedOut {
-            process.terminate()
+        let deadline = DispatchTime.now() + timeout
+        if done.wait(timeout: deadline) == .timedOut {
+            if isolatedWorker {
+                // This child only runs one synchronous framework call. It may
+                // not respond to cancellation, and has no artifacts to flush.
+                if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
+                _ = done.wait(timeout: .now() + 1)
+            } else {
+                process.terminate()
+            }
             throw TimeoutError(seconds: timeout)
         }
-        readGroup.wait()
+        if isolatedWorker {
+            guard readGroup.wait(timeout: deadline) == .success else {
+                throw TimeoutError(seconds: timeout)
+            }
+        } else {
+            readGroup.wait()
+        }
         return Result(stdout: String(data: outBox.get(), encoding: .utf8) ?? "",
                       stderr: String(data: errBox.get(), encoding: .utf8) ?? "",
                       exitCode: process.terminationStatus)
