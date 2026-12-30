@@ -70,6 +70,17 @@ enum AdapterProtocolV1 {
         let interpreter: String?
     }
 
+    /// Probe failures travel to engine lists and fallback reports in both CLI and MCP.
+    /// Abbreviate the local home and other users' homes in tracebacks, keeping the
+    /// library or module path useful for diagnosis. Leave version provenance alone.
+    private static func probeDiagnostic(_ message: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let local = home == "/" ? message : message.replacingOccurrences(of: home + "/", with: "~/")
+        let abbreviated = local.replacingOccurrences(
+            of: #"/(?:Users|home)/(?:[^/\v]+(?=/)|[^\s/'":,;)]+)"#, with: "~", options: .regularExpression)
+        return ConsensusPipeline.oneLine(abbreviated)
+    }
+
     /// Absence is a value, never an exception (spec §5.1/§8) — every failure
     /// mode returns `.unavailable` with an actionable hint.
     static func probe(python: URL, script: URL, tool: String,
@@ -78,13 +89,15 @@ enum AdapterProtocolV1 {
         do {
             run = try Subprocess.run(python, arguments: [script.path, "probe"], timeout: 60)
         } catch {
-            return .unavailable(reason: "probe failed: \(error.localizedDescription)",
+            return .unavailable(reason: "probe failed: \(probeDiagnostic(error.localizedDescription))",
                                 installHint: installHint)
         }
         guard run.exitCode == 0,
               let data = lastJSONLine(run.stdout),
               let reply = try? JSONDecoder().decode(ProbeReply.self, from: data) else {
-            let tail = run.stderr.suffix(200).trimmingCharacters(in: .whitespacesAndNewlines)
+            // Shortening first could leave a partial account name without its path prefix.
+            let stderr = run.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = probeDiagnostic(stderr).suffix(200)
             return .unavailable(reason: "probe exited \(run.exitCode) without a protocol reply\(tail.isEmpty ? "" : ": \(tail)")",
                                 installHint: installHint)
         }
@@ -93,7 +106,7 @@ enum AdapterProtocolV1 {
                                 installHint: nil)
         }
         guard reply.ok else {
-            return .unavailable(reason: reply.reason ?? "tool import failed",
+            return .unavailable(reason: probeDiagnostic(reply.reason ?? "tool import failed"),
                                 installHint: installHint)
         }
         return .available
