@@ -69,6 +69,45 @@ struct EvidenceIngestTests {
         #expect(rows.map(\.estimand) == ["speed.ms_per_page@v1"])
     }
 
+    @Test func concurrentIngestKeepsSpeedAndQualityTogetherPerRun() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("rows.jsonl")
+        let stat = RunLogEntry.QualityStat(estimand: Comparator.formulaID, value: 0.9,
+                                          reference: "cloud.test")
+        let entries = (1...100).map { entry(seconds: [Double($0)], quality: stat) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for run in entries {
+                group.addTask {
+                    try EvidenceIngest.append(EvidenceIngest.rows(from: run), to: file)
+                }
+            }
+            try await group.waitForAll()
+        }
+        let rows = try EvidenceStore.load(from: file).rows
+        try #require(rows.count == entries.count * 2)
+        let sources = stride(from: 0, to: rows.count, by: 2).map { i in
+            #expect(rows[i].source == rows[i + 1].source)
+            #expect(rows[i].estimand == "speed.ms_per_page@v1")
+            #expect(rows[i + 1].estimand == stat.estimand)
+            return rows[i].source
+        }
+        #expect(sources.sorted() == entries.map { "runlog:\($0.id)" }.sorted())
+    }
+
+    @Test func invalidQualityDoesNotAppendAPartialBatch() throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rows-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try EvidenceIngest.append(EvidenceIngest.rows(from: entry(seconds: [1])), to: file)
+        let before = try Data(contentsOf: file)
+        let stat = RunLogEntry.QualityStat(estimand: Comparator.formulaID, value: .nan,
+                                          reference: "cloud.test")
+        let rows = EvidenceIngest.rows(from: entry(seconds: [2], quality: stat))
+        #expect(throws: EncodingError.self) { try EvidenceIngest.append(rows, to: file) }
+        #expect(try Data(contentsOf: file) == before)
+    }
+
     @Test func appendWritesLoadableRows() throws {
         let file = FileManager.default.temporaryDirectory
             .appendingPathComponent("rows-\(UUID().uuidString).jsonl")

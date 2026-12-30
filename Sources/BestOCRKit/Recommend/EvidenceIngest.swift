@@ -86,21 +86,6 @@ public enum EvidenceIngest {
 
     /// Append rows as JSONL to the evidence file (created with parent dirs).
     public static func append(_ rows: [EvidenceRow], to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        var data = Data()
-        for row in rows {
-            data.append(try encoder.encode(row))
-            data.append(Data("\n".utf8))
-        }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
-        } else {
-            try data.write(to: url)
-        }
+        try JSONLines.append(rows, to: url)
     }
 }
