@@ -89,14 +89,31 @@ public enum ParagraphFusionBridge {
         }
         try Task.checkCancellation()
         let final = try await worker(encoder.encode(body), false)
+        try Task.checkCancellation()
         let result = try decoder.decode(Response.self, from: final)
         guard result.version == 1, result.pages.map(\.page) == ids else { throw Failure.invalidPlan }
         for (p, expected) in zip(result.pages, plan.pages) {
             guard p.route == expected.route, p.upstream == expected.upstream,
                   p.needs_ocr == expected.needs_ocr,
-                  p.review != nil, let issues = p.issues, !issues.contains("no_transcript"),
+                  let review = p.review, let issues = p.issues, !issues.contains("no_transcript"),
+                  issues.isEmpty || review,
                   let text = p.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { throw Failure.incompleteOutput }
+            guard p.needs_ocr else { continue }
+            let receipt = body.ocr[String(p.page)]
+            if let receipt, !receipt.degenerate,
+               !receipt.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // A scan is passthrough. Reject stale content even when the IDs match.
+                if p.route == TriageReport.Route.ocrFull.rawValue, text != receipt.text {
+                    throw Failure.incompleteOutput
+                }
+            } else {
+                // Native fallback must be disclosed on every page with failed OCR.
+                guard review, issues.contains("missing_ocr") || issues.contains("degenerate_ocr")
+                        || issues.contains("orientation_review") else {
+                    throw Failure.incompleteOutput
+                }
+            }
         }
         return final
     }

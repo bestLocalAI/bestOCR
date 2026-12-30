@@ -61,4 +61,21 @@ final class ParagraphFusionBridgeTests: XCTestCase {
             XCTFail("Missing page accepted")
         } catch ParagraphFusionBridge.Failure.incompleteOutput {}
     }
+
+    func testWrongScanTextOrSilentMissingReceiptRejected() async throws {
+        let report = TriageProbe.measure(pages: [""], config: .init())
+        for hasReceipt in [true, false] {
+            do {
+                _ = try await ParagraphFusionBridge.execute(report: report) { _, _ in
+                    Data(#"{"version":1,"pages":[{"page":1,"upstream":"ocr_full","route":"ocr_full","needs_ocr":true,"text":"unrelated","review":false,"issues":[]}]}"#.utf8)
+                } recognize: { _, _ in
+                    guard hasReceipt else { return nil }
+                    return try ParagraphFusionBridge.Receipt(
+                        engine: "tesseract", platform: "tesseract", model: "eng",
+                        runtime: "test", quant: "none", dpi: 200, text: "observed", degenerate: false)
+                }
+                XCTFail("Undisclosed scan substitution accepted")
+            } catch ParagraphFusionBridge.Failure.incompleteOutput {}
+        }
+    }
 }
