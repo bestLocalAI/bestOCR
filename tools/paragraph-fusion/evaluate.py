@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import redirect_stdout
 import sys
 import json
+import os
 from pathlib import Path
 import subprocess
 import pymupdf as fitz
@@ -28,11 +29,20 @@ def measure(gold,texts):
     edit=sum(dist(tokens(g),tokens(t)) for g,t in zip(gold,texts,strict=True))
     length=sum(len(tokens(g)) for g in gold)
     return dict(pages=len(gold),exact=sum(g==t for g,t in zip(gold,texts)),
-                token_edits=edit,gold_tokens=length,ter=round(edit/length,5))
+                token_edits=edit,gold_tokens=length,ter=round(edit/length,5) if length else None)
 
 def score(gold,rows,receipts):
-    indices=[i for i,p in enumerate(rows) if p["needs_ocr"]]
-    raw=[receipts[str(i+1)]["text"] for i in indices]
+    ids = [page["page"] for page in rows]
+    if not ids or ids != sorted(set(ids)) or ids[0] < 1 or ids[-1] > len(gold):
+        raise ValueError("Invalid evaluation page IDs")
+    if any("no_transcript" in page["issues"] for page in rows):
+        raise ValueError("Incomplete transcription")
+    gold = [gold[page_id-1] for page_id in ids]
+    indices = [i for i, page in enumerate(rows) if page["needs_ocr"]]
+    requested = [receipts.get(str(ids[i])) for i in indices]
+    if any(not r or not r["text"].strip() or r["degenerate"] for r in requested):
+        raise ValueError("Missing or unusable OCR for evaluation")
+    raw = [r["text"] for r in requested]
     fused=[p["text"] for p in rows]
     items=[item for p in rows for item in p["items"]]
     structured=Counter((i,t) for i,page in enumerate(gold) for t in page if t.startswith(("$$",r"\[","|","<table")))
@@ -62,53 +72,70 @@ def main():
     parser.add_argument("--tesseract",action="store_true")
     parser.add_argument("--poppler",action="store_true")
     parser.add_argument("--out",type=Path,required=True)
+    parser.add_argument("--pages", type=int, nargs="+", help="Original 1-based fixture pages")
     parser.add_argument("--omlx", nargs="+", choices=["glm","ovis"], default=[])
     parser.add_argument("--glm-model")
     parser.add_argument("--ovis-model")
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--port", type=int, default=8000)
     args=parser.parse_args()
-    args.out.mkdir(parents=True,exist_ok=False)
     def save(name,obj):
         (args.out/name).write_text(json.dumps(obj,indent=2,ensure_ascii=False)+"\n")
     data=json.loads((ROOT/"fixtures/input.json").read_text())
+    if args.pages is not None:
+        keys = {str(page) for page in args.pages}
+        if len(keys) != len(args.pages) or not keys <= set(data["per_page_routes"]):
+            parser.error("--pages must contain distinct page numbers in the fixture")
+        for field in ("per_page_routes", "ocr"):
+            data[field] = {k: v for k, v in data[field].items() if k in keys}
+    args.out.mkdir(mode=0o700, parents=True, exist_ok=False)
     plan=run(PDF,data,True)
     save("plan.json",plan)
     cases={"scripted":data["ocr"]}
-    if args.tesseract:
-        cases["tesseract"]=collect(plan["pages"], "tesseract", args.dpi, args.port)
-        save("tesseract.json",cases["tesseract"])
-    errors={}
-    for name in dict.fromkeys(args.omlx):
+    errors = {}
+    engines = (["tesseract"] if args.tesseract else []) + args.omlx
+    for name in dict.fromkeys(engines):
         try:
             receipts=collect(plan["pages"], name, args.dpi, args.port,
-                             getattr(args, name+"_model"))
+                             getattr(args, name+"_model", None))
             save(name+".json",receipts)
+            if any(not r["text"].strip() for r in receipts.values()):
+                raise LocalError("Empty transcription, excluded from scoring")
             if any(r["degenerate"] for r in receipts.values()):
                 raise LocalError("Truncated or repetitive output, excluded from scoring")
-            if len({(r["model"],r["runtime"],r["quant"]) for r in receipts.values()})!=1:
+            if receipts and len({(r["model"],r["runtime"],r["quant"]) for r in receipts.values()})!=1:
                 raise LocalError("Model or runtime changed within one run")
             cases[name]=receipts
         except LocalError as error:
             errors[name]=str(error)
-    if errors:
-        save("unavailable.json",errors)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            errors[name] = "Local OCR unavailable or failed"
+
     # Gold never enters plan, extraction, recognition or fusion.
     results={name:run(PDF,dict(data,ocr=ocr))["pages"] for name,ocr in cases.items()}
     gold=json.loads((ROOT/"fixtures/gold.json").read_text())
     metrics={name:score(gold,rows,cases[name]) for name,rows in results.items()}
-    indices=[i for i,p in enumerate(plan["pages"]) if p["route"]=="render_suspect_pages"]
-    subset=["\n\n".join(gold[i]) for i in indices]
+    selected = [p["page"] for p in plan["pages"] if p["route"]=="render_suspect_pages"]
+    subset=["\n\n".join(gold[page-1]) for page in selected]
     with fitz.open(PDF) as doc:
-        native=["\n\n".join(t["text"] for t in native_items(extract(doc[i]))) for i in indices]
-    compare={"pages":[i+1 for i in indices],"geometry_native":measure(subset,native)}
+        native=["\n\n".join(t["text"] for t in native_items(extract(doc[page-1]))) for page in selected]
+    compare={"pages":selected,"geometry_native":measure(subset,native)}
     if args.poppler:
-        raw=[subprocess.check_output(["pdftotext","-layout","-f",str(i+1),"-l",str(i+1),
-                                      str(PDF),"-"],text=True).strip() for i in indices]
-        compare["pdftotext_layout"]=measure(subset,raw)
+        env = os.environ.copy()
+        env.pop("OMLX_API_KEY", None)
+        try:
+            raw = [subprocess.check_output(
+                ["pdftotext", "-layout", "-f", str(page), "-l", str(page), str(PDF), "-"],
+                env=env, text=True, stderr=subprocess.DEVNULL, timeout=30
+            ).strip() for page in selected]
+            compare["pdftotext_layout"] = measure(subset, raw)
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            errors["poppler"] = "Local pdftotext unavailable or failed"
+    if errors:
+        save("unavailable.json", errors)
     for name,rows in results.items():
-        compare[name+"_raw"]=measure(subset,[cases[name][str(i+1)]["text"] for i in indices])
-        compare[name+"_fused"]=measure(subset,[rows[i]["text"] for i in indices])
+        compare[name+"_raw"]=measure(subset,[cases[name][str(page)]["text"] for page in selected])
+        compare[name+"_fused"]=measure(subset,[row["text"] for row in rows if row["page"] in selected])
         save(name+"-fusion.json",dict(version=1,pages=rows))
         (args.out/(name+".md")).write_text("\n\n".join(
             f"<!-- page {p['page']} -->\n\n"+p["text"] for p in rows)+"\n")

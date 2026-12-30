@@ -21,17 +21,20 @@
 
 ## 重跑
 
-使用 Python 3.12。安裝 requirements.txt 後可在離線環境執行。只用既有 PDF 時僅需 PyMuPDF。重新產生 PDF 才會用到 ReportLab。Tesseract 英文資料與 Poppler 僅供選用的實測。下列命令都從tools/paragraph-fusion 目錄執行，輸出目錄必須是新的。
+使用 Python 3.12。安裝 requirements.txt 後可在離線環境執行。只用既有 PDF 時僅需 PyMuPDF。重新產生 PDF 才會用到 ReportLab。Tesseract 英文資料與 Poppler 僅供選用的實測。下列命令都從 tools/paragraph-fusion 目錄執行，輸出目錄必須是新的。
 
 ~~~bash
 python -m unittest -v
 python run.py fixtures/paper.pdf fixtures/input.json --plan
 python run.py fixtures/paper.pdf fixtures/input.json --out demo
 python evaluate.py --out replay
+python evaluate.py --out subset --pages 8 2 7 --poppler
 python evaluate.py --out measured --tesseract --poppler
 ~~~
 
 最後一行會在本機重新辨識合成 PDF，Tesseract 版本、字庫、渲染器或系統字型改變可能造成差異。若要重建 fixtures，可在副本中執行 python make_fixture.py，會重寫 fixtures 下三個檔案。真值以作者指定的段落陣列保存，部分內容也拿來排版 PDF，執行融合時完全不讀真值。evaluate.py 完成各組轉錄後才載入真值。
+
+選頁以 PDF 原頁碼為準，重複或超出範圍會報錯。範例的評測稿依序包含第 2、7、8 頁，複雜頁比較只取第 7、8 頁。沒有真值 token 的組別會將 TER 記為 null。缺頁或無效轉錄不能計入完整成績。各引擎分開記錄失敗，缺少 Tesseract 或 Poppler 時，其他有效結果仍會保留，程序回傳 2。
 
 ## 比較兩個 oMLX 模型
 
@@ -56,6 +59,8 @@ swift run bestocr-fuse "$(command -v python3)" "$worker" "$worker/fixtures/paper
 
 bestocr-fuse 建立私有 PDF 副本，以 TriageProbe.run 的實際報告取代模擬的分診意見。故實跑與固定路線的回放可能選到不同頁面。分診降級時此命令停止，由既有入口明確處理降級。橋接分兩次呼叫 run.py，先驗證整組頁碼與規劃結果，再依原頁碼逐一呼叫 local_ocr.py，最後驗證輸出並保存完整 fusion.json 與 transcript.md。Swift 入口預設全件，Python 與橋接亦可處理指定頁。原生可用時缺少 OCR 會回退並標記。無轉錄的純掃描頁使 Swift 命令失敗，不能交付為完整稿。沒有新增 MCP 工具或替換既有 VLMEngine。
 
+GitHub Actions 在 Linux 以 Swift 6 編譯橋接程式，回放 Python 處理固定 Tesseract 轉錄所產生的 JSON。macOS 15 另建置 CLI、執行 5 項橋接 XCTest，並以真實分診、Poppler 和 Tesseract 驗證八頁合成 PDF 的輸出。
+
 ## 檔案與案例
 
 | 路徑 | 用途 |
@@ -64,7 +69,7 @@ bestocr-fuse 建立私有 PDF 副本，以 TriageProbe.run 的實際報告取代
 | layout.py | PyMuPDF 行框、表格與分數結構、閱讀順序、分診修正 |
 | fusion.py | 純 Python 核心，含結構解析、動態規劃、token 核對與來源 |
 | run.py、evaluate.py | JSON 介面、Markdown 和稽核附檔、對照實驗 |
-| test_fusion.py、test_local_ocr.py、test_regressions.py | 42 項測試，包括 48 個合成實體行重新斷為 8 段，與歷史資料無關 |
+| test_fusion.py、test_local_ocr.py、test_regressions.py | 58 項 Python 測試，包括 48 個合成實體行重新斷為 8 段，與歷史資料無關 |
 | results/metrics.json、results/tesseract.json | 參考分數和本機轉錄，其他報表由 evaluate.py 在指定目錄產生 |
 | local_ocr.py | 逐頁呼叫明確指定的本機模型，支援 Tesseract 及迴路介面上的 oMLX |
 | Sources/bestocr-fuse、Sources/BestOCRKit/Fusion、Tests/BestOCRKitTests | 從專案根目錄尋找 Swift 入口、橋接與 XCTest |
@@ -82,17 +87,17 @@ bestocr-fuse 建立私有 PDF 副本，以 TriageProbe.run 的實際報告取代
 
 ## 演算法
 
-1. **逐頁分診。** 以 1 起算的 per_page_routes 為起點，保留 upstream、route、why、signals。已被標疑的頁面不因字多而降級。局部公式、格線表、雙欄或下標可提升為複雜頁。無可用文字層或影像占優且文字很少時保留 OCR。對舊版因字少而送整頁辨識的候選頁，只有在無局部警訊、所有圖像在 256 × 256 網格上的聯集占比不超過 10%、可用字數少於 text_chars_min 時才改直出。Swift 入口沿用上游的 text_chars_min，獨立回放未提供時預設為 200。正式接入 #80 後應用上游的結構旗標與原因取代這層相容判斷。
-2. **幾何順序。** 先封存框線表與簡單分數。只刪除頁邊或欄間固定位置、旁有較大文字、至少三個連號的小字。以大標題、跨中線文字、公式和表格切水平區段。兩側至少有兩對同高文字且中間有空隙時，先左後右，各自由上往下。再依字級、行距與縮排組段。來源保留左上原點的 PDF 點數座標。
+1. **逐頁分診。** 以 1 起算的 per_page_routes 為起點，保留 upstream、route、why、signals。已被標疑的頁面不因字多而降級。局部公式、格線表、雙欄或下標可提升為複雜頁。無可用文字層或影像占優且文字很少時保留 OCR。上游指定整頁 OCR 且圖像占比超過 10% 時，即使找到公式或表格，仍保留整頁辨識，以免遺漏只存在於影像中的文字。對舊版因字少而送整頁辨識的候選頁，只有在無局部警訊、所有圖像在 256 × 256 網格上的聯集占比不超過 10%、可用字數少於 text_chars_min 時才改直出。Swift 入口沿用上游的 text_chars_min，獨立回放未提供時預設為 200。正式接入 #80 後應用上游的結構旗標與原因取代這層相容判斷。
+2. **幾何順序。** 先封存框線表與簡單分數。只刪除頁邊或欄間固定位置、旁有較大文字、至少三個連號的小字。以大標題和跨頁面中線的元素切水平區段。欄內表格和公式不打斷另一欄，展示公式以所在欄的中心判斷。兩側至少有兩對同高文字且中間有空隙時，先左後右，各自由上往下。再依字級、行距與縮排組段。來源保留左上原點的 PDF 點數座標。
 3. **段落配對。** 以各頁為界，OCR 先解析成段落、展示式、表格。最短路徑允許兩邊各跳一段（代價 0.62），以及各 1 至 3 個相鄰文字段合併配對。候選須有等長 token 序列，NFKC 與 casefold 僅用於比對。相同位置的 token 一致比例 s 至少 0.76，選定路徑後再用 SequenceMatcher 檢查錯位，配對代價是 (1−s)(u+v)+0.09(u+v−2)。保護區只容許同類 1 對 1。每側超過 100 塊、兩側總長超過 50,000 字元或單一候選超過 400 token 時放棄相關比對。這些值均為原型設定，分數未校準，不是機率。
 4. **投回原文。** token 由英數詞、單個中日文字與標點構成。保留原生字串，只有句末與下一字都吻合時轉移 OCR 的段落切點。OCR 在句中拆出的空行會被合併。一般字詞差異記錄原生值與 OCR 值。遇插刪、錯位、連續逾兩個替換、差異過多或重複段落數量不等時，整段回退。跨行連字號必須有同一匹配區內的合字證據才刪除，否則只接行保留連字號。直接抽取頁沒有 OCR 佐證，可能留下假連字號。
-5. **結構保護。** 支援獨立成行的雙錢號與反斜線方括號展示式、簡單行內數學、有或沒有外側豎線的 Markdown 表，以及無屬性的矩形 HTML 表。公式去空白及少數符號對應後須吻合，簡單分數依橫線上下位置核對。行內數學要求內容與左右錨點一致。表格保留空白儲存格，核對分隔列欄數，再逐列逐格核對，通過時整塊採 OCR。關閉符缺失、數字差異、無配對結構都進複核，OCR 孤段不附加在文末。複雜多行推導、無框表、跨欄表格儲存格、純圖片公式或原生字形缺碼仍可能退回碎片，必須查看原頁。
+5. **結構保護。** 支援獨立成行的雙錢號與反斜線方括號展示式、簡單行內數學、有或沒有外側豎線的 Markdown 表，以及無屬性的矩形 HTML 表。公式去空白及少數符號對應後須吻合，簡單分數依橫線上下位置核對。行內數學要求內容與左右錨點一致。表格保留空白儲存格，核對分隔列欄數，再逐列逐格核對，通過時整塊採 OCR。未閉合的展示式或 HTML 表遇到空行或另一個結構時即停止，避免連帶排除下一段。關閉符缺失、數字差異、無配對結構都進複核，OCR 孤段不附加在文末。複雜多行推導、無框表、跨欄表格儲存格、純圖片公式或原生字形缺碼仍可能退回碎片，必須查看原頁。
 6. **複核與評分。** 每段原生區塊只消耗一次，排除的 OCR 也有 ID。TER 是各頁 token Levenshtein 距離總和除以真值 token 總數，空白變化另由逐頁全字串相等檢查。五頁複雜子集、六頁請求 OCR 子集、全文件不可混用。實跑 Tesseract 的全文件逐字相符為 4/8，未產生受保護結構 5 個，需複核 1、4、5、7、8 頁。
 
 ## 輸入、來源與失敗語意
 
 input.json 的 version 為 1，per_page_routes 的鍵是所選 PDF 原始頁碼字串，可指定不連續的子集。ocr 以同樣頁碼索引。第一次規劃可傳空物件。支援 text_direct、render_suspect_pages 和 ocr_full，mixed 僅能用於檔案總結。CLI 的 --plan 不辨識文件，只回報 needs_ocr。第二次輸入只需補上指定頁的轉錄。單頁欄位限 engine、platform、model、runtime、quant、dpi、degenerate、text。synthetic 僅供測試。不能傳 URL、金鑰、整份 HTTP 回應或環境變數。run.py 不開網路連線。
 
-fusion.json 的 items 依輸出順序列出。refs 對應 raw 的原生行或組合區塊，members 可追到各行。ocr 對應 ocr_blocks 的頁內編號，lines 為自 1 起算的含首尾行號。source 可能是 native、native_words_ocr_layout、ocr_structure、native_fallback、ocr_page。conflicts 的 token 與 offset 從零起算，offset、inline 與 cuts 使用整理後、插入 OCR 標記之前的原生群組字串，單位是 Unicode 碼位，右端不含。Swift 不可直接當作 UTF-16 索引。joins、removed、excluded、issues、reason 分別追蹤斷字、移除行號、排除區塊、頁級異常和回退理由。使用者應同時取得正文與稽核檔。附檔含全文，保護等級應與原件相同。
+fusion.json 的 items 依輸出順序列出。refs 對應 raw 的原生行或組合區塊，members 可追到各行。ocr 對應 ocr_blocks 的頁內編號，lines 為自 1 起算的含首尾行號。source 可能是 native、native_words_ocr_layout、ocr_structure、native_fallback、ocr_page。conflicts 的 token 與 offset 從零起算，offset、inline 與 cuts 使用整理後、插入 OCR 標記之前的原生群組字串，單位是 Unicode 碼位，右端不含。Swift 不可直接當作 UTF-16 索引。joins、removed、excluded、issues、reason 分別追蹤斷字、移除行號、排除區塊、頁級異常和回退理由。僅在原生行文字、行框及字級均相同時合併重畫的行，座標和字級取到小數點後兩位。raw 保存所有原始行，overprints 將重畫行 ID 對應到保留行 ID。相同位置與字級卻有不同文字時保留兩者。上述兩種情形分別標記 overprint_collapsed 與 overlap_conflict，皆須複核。此處理不涵蓋表格擷取器自行產生的重複字元。使用者應同時取得正文與稽核檔。附檔含全文，保護等級應與原件相同。
 
 OCR 失敗且只有頁碼、部分影像文字層或無可用原生文字時，run.py 回傳 2 並標記 no_transcript。使用 --out 時只寫入稽核檔，不產生缺頁的 Markdown。其餘需複核頁看 review，不能單靠程序成功判定。輸出 Markdown 及 HTML 應視為不受信任文字，顯示前由下游安全渲染。這個原型只適合離線實驗，沒有完整支援直排、旋轉、右至左、多於兩欄或頁面交疊。禁止推定已通過正式環境驗收。

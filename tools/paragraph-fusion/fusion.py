@@ -116,9 +116,17 @@ def parse(text):
         if s.startswith(("$$",r"\[")) or s.lower().startswith("<table"):
             html=s.lower().startswith("<table")
             end="</table>" if html else ("$$" if s.startswith("$$") else r"\]")
-            while i<len(lines) and not (lines[i-1].strip().lower().endswith(end)
-                                         and (i>start+1 or len(s)>len(end))):
-                i+=1
+            # A damaged opener is local to its block. Never consume the next
+            # paragraph, another display opener or an adjacent verified table.
+            while i < len(lines):
+                previous = lines[i-1].strip().lower()
+                if previous.endswith(end) and (i > start + 1 or len(s) > len(end)):
+                    break
+                following = lines[i].strip().lower()
+                if not following or (following != end and
+                        (following.startswith(("$$", r"\[", "<table")) or table_start(lines, i))):
+                    break
+                i += 1
             raw="\n".join(lines[start:i]).strip()
             ok=raw.lower().endswith(end) and len(raw)>2*len(end)
             if html:
@@ -140,7 +148,11 @@ def parse(text):
     return blocks
 
 def math_plain(s):
-    return re.sub(r"\s","",s).replace(r"\times","×").replace(r"\leq","≤")
+    # Match a complete command before removing whitespace. For example,
+    # the control sequence \timesb is not the product \times b.
+    s = re.sub(r"\\times(?![A-Za-z])", "×", s)
+    s = re.sub(r"\\leq(?![A-Za-z])", "≤", s)
+    return re.sub(r"\s", "", s)
 
 def compatible(n,o):
     if not o["valid"] or n["kind"]!=o["kind"]:

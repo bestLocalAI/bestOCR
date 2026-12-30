@@ -26,7 +26,7 @@ def remove_numbers(lines, width):
     return [a for a in lines if a not in removed],removed
 
 def reading_order(lines,width):
-    """A spanning line or protected object closes a horizontal band."""
+    """Only page-spanning elements and large headings close a horizontal band."""
     result, band = [], []
     columns = False
     def flush():
@@ -45,7 +45,7 @@ def reading_order(lines,width):
         band.clear()
     for line in sorted(lines,key=lambda t:(t["box"][1],t["box"][0])):
         x,_,r,_ = line["box"]
-        if line["kind"]!="text" or x<width/2<r or line["size"]>=17:
+        if x < width/2 < r or (line["kind"] == "text" and line["size"] >= 17):
             flush()
             result.append(line)
         else:
@@ -132,6 +132,23 @@ def extract(page):
                                   box=[round(v,2) for v in l["bbox"]],
                                   size=round(max(span["size"] for span in l["spans"]),2)))
     original = [dict(t) for t in lines]
+    # A PDF can paint a searchable layer twice at exactly the same location.
+    # Never deduplicate by string alone. Keep all source lines in the sidecar.
+    seen = {}
+    overprints = {}
+    conflict = False
+    unique = []
+    for line in lines:
+        location = (tuple(line["box"]), line["size"])
+        at_location = seen.setdefault(location, {})
+        if line["text"] in at_location:
+            overprints[line["id"]] = at_location[line["text"]]
+            continue
+        if at_location:
+            conflict = True
+        at_location[line["text"]] = line["id"]
+        unique.append(line)
+    lines = unique
     tables=[]
     drawings=page.get_drawings()
     if drawings:
@@ -149,12 +166,20 @@ def extract(page):
                                members=[c["id"] for c in cells]))
     lines,ratios=fractions(lines,drawings,width)
     lines,removed=remove_numbers(lines,width)
-    for t in lines:
-        x,_,r,_=t["box"]
-        if (len(t["text"])<100 and re.search(r"[=∑∫≤≥≈]",t["text"])
-            and (abs((x+r)/2-width/2)<.17*width or re.search(r"[∑∫]",t["text"]))):
-            t["kind"]="math"
     ordered,cols=reading_order(lines+tables+ratios,width)
+    for t in lines:
+        # Measure display alignment against the local column, not the page.
+        # An ordinary sentence with a p-value should remain eligible for word alignment.
+        text = t["text"]
+        if len(text) >= 100 or not re.search(r"[=∑∫≤≥≈]", text):
+            continue
+        x, _, r, _ = t["box"]
+        local_width = width / 2 if "column" in t else width
+        center = (t.get("column", 0) + .5) * local_width
+        centered = abs((x+r)/2 - center) < .17 * local_width
+        prose = re.search(r"[^\W\d_]{3,}\s+[^\W\d_]{3,}", text)
+        if not prose and (centered or re.search(r"[∑∫]", text)):
+            t["kind"] = "math"
     signals=sorted({t["kind"] for t in ordered if t["kind"]!="text"})
     if cols:
         signals.append("columns")
@@ -168,7 +193,7 @@ def extract(page):
     usable = bool(text.strip()) and "\ufffd" not in text and any(c.isalnum() for c in text)
     return dict(page=page.number+1,native=group(ordered),signals=signals,usable=usable,
                 image_fraction=round(coverage,3),raw=original+tables+ratios,
-                removed=[t["id"] for t in removed])
+                removed=[t["id"] for t in removed],overprints=overprints,overlap_conflict=conflict)
 
 def plan(p,route,degraded=False,text_chars_min=200):
     """Resolve the legacy route before requesting a transcript."""
@@ -180,11 +205,13 @@ def plan(p,route,degraded=False,text_chars_min=200):
         return "ocr_full","no_usable_layer"
     if p["image_fraction"]>.55 and (route=="ocr_full" or len("".join(t["text"] for t in p["native"]))<80):
         return "ocr_full","image_dominant"
+    # A layout signal only describes the text layer. The remainder of a
+    # partial scan still requires the full-page OCR requested upstream.
+    if route == "ocr_full" and p["image_fraction"] > .10:
+        return "ocr_full", "partial_layer"
     if p["signals"] or route=="render_suspect_pages":
         return "render_suspect_pages","layout_signal" if p["signals"] else "triage_suspect"
     if route=="ocr_full":
-        if p["image_fraction"]>.10:
-            return "ocr_full","partial_layer"
         if sum(not ch.isspace() for t in p["native"] for ch in t["text"])>=text_chars_min:
             return "ocr_full","respect_full_route"
         return "text_direct","usable_short_layer"

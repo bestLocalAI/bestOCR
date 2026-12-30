@@ -95,7 +95,10 @@ def recognize(page, backend, dpi=200, port=8000, model=None):
     env = os.environ.copy()
     env.pop("OMLX_API_KEY", None)
     version = subprocess.check_output(["tesseract", "--version"], env=env, text=True,
-                                      stderr=subprocess.DEVNULL, timeout=10).splitlines()[0]
+                                      stderr=subprocess.DEVNULL, timeout=10).strip()
+    if not version:
+        raise LocalError("Tesseract version unavailable")
+    version = version.splitlines()[0]
     output = subprocess.run(["tesseract", "stdin", "stdout", "-l", "eng", "--dpi", str(dpi)],
                             env=env, input=png, capture_output=True, check=True, timeout=120)
     return dict(engine="tesseract", platform="tesseract", model="eng", quant="none",

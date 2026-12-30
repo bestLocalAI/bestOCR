@@ -113,3 +113,178 @@ class CostBounds(unittest.TestCase):
         self.assertEqual(items[0]["text"], "Original.")
         self.assertEqual(items[0]["reason"], "alignment_budget")
         self.assertEqual(rejected[0]["id"], excluded[0]["id"])
+
+
+class ColumnFlow(unittest.TestCase):
+    def test_equation_inside_one_column_does_not_split_the_other(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=612, height=792)
+            for y, left, right in [(90,"Left first.","Right first."),
+                                   (122,"x = 2","Right second."),
+                                   (154,"Left last.","Right last.")]:
+                page.insert_text((336, y), right)
+                page.insert_text((145 if y == 122 else 54, y), left)
+            actual = extract(page)
+        self.assertEqual([t["text"] for t in actual["native"]],
+                         ["Left first.","x = 2","Left last.","Right first.","Right second.","Right last."])
+        self.assertEqual(actual["native"][1]["kind"], "math")
+        self.assertIn("columns", actual["signals"])
+
+    def test_one_column_table_and_spanning_heading(self):
+        from layout import reading_order
+        def block(x, y, width, text, kind="text"):
+            return dict(box=[x,y,x+width,y+13], kind=kind, text=text, size=11)
+        rows = [block(50,70,180,"left"), block(330,70,190,"right"),
+                block(50,90,155,"table","table"), block(330,90,160,"note"),
+                block(50,140,455,"section"), block(50,180,190,"new left"),
+                block(330,180,170,"new right"), block(50,205,180,"continued"),
+                block(330,205,180,"end")]
+        ordered, cols = reading_order(rows, 612)
+        self.assertTrue(cols)
+        self.assertEqual([b["text"] for b in ordered], [
+            "left","table","right","note","section","new left","continued","new right","end"])
+
+    def test_inline_statistic_stays_prose(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=612, height=792)
+            page.insert_text((190,100),"The mean score was significant (p = 0.02).")
+            self.assertEqual(extract(page)["native"][0]["kind"], "text")
+
+
+class DamagedMarkup(unittest.TestCase):
+    def test_unclosed_math_does_not_swallow_the_next_formula(self):
+        for opener in ("$$broken", r"\[broken", "<table><tr>"):
+            pieces = parse(opener + "\n\nGood paragraph.\n\n$$x=2$$\n\nAfter")
+            self.assertEqual([b["text"] for b in pieces],
+                             [opener, "Good paragraph.", "$$x=2$$", "After"])
+            self.assertFalse(pieces[0]["valid"])
+            self.assertTrue(pieces[2]["valid"])
+            self.assertEqual(pieces[2]["lines"], [5,5])
+
+    def test_extra_opener_without_a_blank_line(self):
+        pieces = parse("$$x = 3\n$$y = 4$$\nNext")
+        self.assertEqual([b["valid"] for b in pieces], [False, True, True])
+
+    def test_tex_commands_need_token_boundaries(self):
+        native = [dict(kind="math", text="a × b", refs=["n"])]
+        for raw, expected in [(r"$$a \times b$$", "ocr_structure"),
+                              (r"$$a \timesb$$", "native_fallback")]:
+            self.assertEqual(fuse(native, raw)[0][0]["source"], expected)
+
+    def test_inline_math_cannot_consume_its_neighbor(self):
+        native = [dict(kind="text", text="We use ax for the index.", refs=["n"])]
+        out = fuse(native, "We use a$x$ for the index.")[0][0]
+        self.assertEqual(out["text"], native[0]["text"])
+        self.assertEqual(out["source"], "native_fallback")
+
+
+class Evaluation(unittest.TestCase):
+    def test_score_uses_original_ids_even_on_subset(self):
+        from evaluate import score
+        selected = [2, 7, 8]
+        request = dict(DATA,
+                       per_page_routes={str(n):DATA["per_page_routes"][str(n)] for n in selected},
+                       ocr={str(n):DATA["ocr"][str(n)] for n in selected if n != 2})
+        rows = run(PDF, request)["pages"]
+        gold = json.loads((ROOT / "fixtures/gold.json").read_text())
+        result = score(gold, rows, request["ocr"])
+        self.assertEqual(result["fused_document"]["exact"], 3)
+        self.assertEqual(result["fused_requested"]["exact"], 2)
+        self.assertEqual(result["total_protected"], 2)
+
+    def test_no_ocr_subset_has_no_error_rate(self):
+        from evaluate import score
+        rows = run(PDF, dict(version=1, per_page_routes={"2": "text_direct"}))["pages"]
+        gold = json.loads((ROOT / "fixtures/gold.json").read_text())
+        result = score(gold, rows, {})
+        self.assertIsNone(result["raw_requested"]["ter"])
+        self.assertEqual(result["fused_document"]["exact"], 1)
+
+    def test_incomplete_run_cannot_be_scored_as_complete(self):
+        from evaluate import score
+        rows = run(PDF, dict(version=1, per_page_routes={"3": "ocr_full"}))["pages"]
+        gold = json.loads((ROOT / "fixtures/gold.json").read_text())
+        with self.assertRaises(ValueError):
+            score(gold, rows, {"3":dict(DATA["ocr"]["3"], text="")})
+
+    def test_missing_engine_does_not_discard_other_measurements(self):
+        from unittest.mock import patch
+        from evaluate import main
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "eval"
+            with patch("sys.argv", ["evaluate.py","--out",str(out),"--tesseract","--poppler"]), \
+                 patch("evaluate.subprocess.check_output", side_effect=FileNotFoundError("unavailable")), \
+                 patch("sys.__stdout__"), self.assertRaises(SystemExit) as ex:
+                main()
+            self.assertEqual(ex.exception.code, 2)
+            self.assertEqual(set(json.loads((out/"unavailable.json").read_text())), {"tesseract","poppler"})
+            metrics = json.loads((out/"metrics.json").read_text())
+            self.assertIn("scripted", metrics)
+            self.assertNotIn("tesseract", metrics)
+
+
+class RepeatedLayers(unittest.TestCase):
+    def test_only_same_position_and_same_content_can_be_collapsed(self):
+        with fitz.open() as doc:
+            page = doc.new_page()
+            for y in [40, 40, 80]:
+                page.insert_text((40, y), "This statement appears twice.")
+            layout = extract(page)
+        for route, receipt in (("text_direct", None), ("render_suspect_pages", dict(
+                DATA["ocr"]["1"], text="This statement appears twice.\n\nThis statement appears twice."))):
+            result = process(layout, route, receipt)
+            self.assertEqual(result["text"].count("appears twice"), 2)
+            self.assertEqual(len(result["raw"]), 3)
+            self.assertEqual(result["overprints"], {"n1": "n0"})
+            self.assertEqual([ref for item in result["items"] for ref in item["refs"]], ["n0","n2"])
+            self.assertTrue(result["review"])
+
+    def test_conflicting_layers_do_not_silently_disappear(self):
+        with fitz.open() as doc:
+            page = doc.new_page()
+            for value in ("N = 45", "N = 48"):
+                page.insert_text((50, 90), value)
+            result = process(extract(page), "text_direct")
+        self.assertIn("N = 45", result["text"])
+        self.assertIn("N = 48", result["text"])
+        self.assertIn("overlap_conflict", result["issues"])
+        self.assertTrue(result["review"])
+
+
+class SelectedBenchmark(unittest.TestCase):
+    def test_original_page_selection_reaches_all_comparisons(self):
+        from unittest.mock import patch
+        from evaluate import main
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "subset"
+            with patch("sys.argv", ["evaluate.py","--out",str(out),"--pages","8","2","7","--poppler"]), \
+                 patch("evaluate.subprocess.check_output", return_value="text") as extract_text, \
+                 patch("sys.__stdout__"):
+                main()
+            metrics = json.loads((out/"metrics.json").read_text())
+            self.assertEqual(metrics["suspect_only"]["pages"], [7,8])
+            self.assertEqual(metrics["suspect_only"]["scripted_fused"]["exact"], 2)
+            self.assertEqual(metrics["scripted"]["fused_document"]["exact"], 3)
+            self.assertEqual([x.args[0][3] for x in extract_text.call_args_list], ["7","8"])
+
+
+class PartialLayerRouting(unittest.TestCase):
+    def test_layout_signal_does_not_override_full_scan(self):
+        with fitz.open(PDF) as original, fitz.open() as doc:
+            page = doc.new_page(width=612, height=792)
+            page.insert_image((0,0,612,300), pixmap=original[2].get_pixmap(), keep_proportion=False)
+            page.insert_text((290,330), "x = 2")
+            layer = extract(page)
+        self.assertIn("math", layer["signals"])
+        self.assertEqual(plan(layer, "ocr_full"), ("ocr_full", "partial_layer"))
+        receipt = dict(DATA["ocr"]["3"], text=DATA["ocr"]["3"]["text"]+"\n\n$$x = 2$$")
+        self.assertEqual(process(layer, "ocr_full", receipt)["text"], receipt["text"])
+        self.assertIn("no_transcript", process(layer, "ocr_full")["issues"])
+        self.assertEqual(plan(layer, "render_suspect_pages")[0], "render_suspect_pages")
+
+    def test_empty_tesseract_version_is_a_local_failure(self):
+        from unittest.mock import patch
+        from local_ocr import LocalError, recognize
+        with fitz.open(PDF) as doc, patch("local_ocr.subprocess.check_output", return_value=""):
+            with self.assertRaises(LocalError):
+                recognize(doc[0], "tesseract", dpi=72)

@@ -41,6 +41,11 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
     if planning:
         return result
     result.update(raw=page["raw"],ocr_blocks=[],excluded=[],issues=[],condition=None)
+    if page.get("overprints"):
+        result["overprints"] = page["overprints"]
+        result["issues"].append("overprint_collapsed")
+    if page.get("overlap_conflict"):
+        result["issues"].append("overlap_conflict")
     if degraded:
         result["issues"].append("triage_degraded")
     if chosen=="text_direct":
