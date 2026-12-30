@@ -7,12 +7,10 @@ on:
       - 'Tests/BestOCRKitTests/ParagraphFusionBridgeTests.swift'
       - 'tools/paragraph-fusion/**'
       - '.github/workflows/paragraph-fusion.yml'
-  push:
-    branches: [codex/83-paragraph-fusion]
 permissions:
   contents: read
 concurrency:
-  group: paragraph-fusion-${{ github.head_ref || github.ref_name }}
+  group: paragraph-fusion-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   regression:

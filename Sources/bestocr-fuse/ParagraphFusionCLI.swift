@@ -1,5 +1,6 @@
 import BestOCRKit
 import Foundation
+import Darwin
 
 private typealias Bridge = ParagraphFusionBridge
 
@@ -36,12 +37,16 @@ private struct Worker: Sendable {
         let deadline = ContinuousClock.now.advanced(by: .seconds(420))
         do {
             while process.isRunning {
+                guard try output.offset() <= 64 * 1024 * 1024 else { throw FusionError.invalidResponse }
                 guard ContinuousClock.now < deadline else { throw FusionError.timedOut }
                 try await Task.sleep(for: .milliseconds(50))
             }
         } catch {
             if process.isRunning { process.terminate() }
             throw error
+        }
+        if name == "run.py", process.terminationStatus == 2 {
+            throw Bridge.Failure.incompleteOutput
         }
         guard process.terminationStatus == 0 else { throw FusionError.workerFailed }
         guard try output.offset() <= 64 * 1024 * 1024 else { throw FusionError.invalidResponse }
@@ -79,7 +84,22 @@ private struct Worker: Sendable {
 
 @main
 struct ParagraphFusionCLI {
-    static func main() async throws {
+    static func main() async {
+        do {
+            try await run()
+        } catch Bridge.Failure.incompleteOutput {
+            FileHandle.standardError.write(Data("Incomplete transcription. No document delivered.\n".utf8))
+            exit(2)
+        } catch Bridge.Failure.degradedTriage {
+            FileHandle.standardError.write(Data("Triage unavailable. Check the PDF and pdftotext.\n".utf8))
+            exit(1)
+        } catch {
+            FileHandle.standardError.write(Data("Local fusion failed. Check inputs and worker installation.\n".utf8))
+            exit(1)
+        }
+    }
+
+    static func run() async throws {
         let args = CommandLine.arguments
         guard args.count == 6, ["tesseract", "glm", "ovis"].contains(args[5]),
               args[1].hasPrefix("/"), args[2].hasPrefix("/") else {

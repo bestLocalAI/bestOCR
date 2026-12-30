@@ -54,7 +54,12 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
         if "orientation_review" in page["signals"] and chosen!="ocr_full":
             failure="orientation_review"
         if failure:
-            items=native_items(page,failure)
+            # A footer, an unusable layer or a fragment cannot stand in for a scan.
+            # Keep the raw spans in the audit record even if delivery must fail.
+            incomplete = not page["usable"] or (chosen == "ocr_full" and
+                          (why in {"image_dominant", "partial_layer"} or
+                           (degraded and page["image_fraction"] > .10)))
+            items = [] if incomplete else native_items(page, failure)
             result["issues"].append(failure)
             if not items:
                 result["issues"].append("no_transcript")
@@ -71,7 +76,7 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
 
 def run(pdf,data,planning=False):
     import pymupdf as fitz
-    if (not isinstance(data,dict) or data.get("version")!=1
+    if (not isinstance(data,dict) or type(data.get("version")) is not int or data["version"]!=1
         or set(data)-{"version","per_page_routes","ocr","degraded","text_chars_min"}
         or type(data.get("degraded",False)) is not bool):
         raise ValueError("unsupported envelope")
@@ -81,7 +86,7 @@ def run(pdf,data,planning=False):
     receipts=data.get("ocr",{})
     with fitz.open(pdf) as doc:
         ids={str(i+1) for i in range(len(doc))}
-        routes=data["per_page_routes"]
+        routes=data.get("per_page_routes")
         if (not ids or not isinstance(routes,dict) or not isinstance(receipts,dict)
             or not routes or not set(routes)<=ids or not set(receipts)<=set(routes)):
             raise ValueError("invalid or empty page selection")
@@ -100,16 +105,17 @@ def main():
     args=parser.parse_args()
     with redirect_stdout(sys.stderr):
         result=run(args.pdf,json.loads(args.request.read_text()),args.plan)
+    incomplete = not args.plan and any("no_transcript" in p["issues"] for p in result["pages"])
     raw=json.dumps(result,ensure_ascii=False,indent=2)+"\n"
     if not args.out:
         sys.stdout.write(raw)
     else:
-        args.out.mkdir(parents=True,exist_ok=False)
+        args.out.mkdir(mode=0o700,parents=True,exist_ok=False)
         (args.out/("plan.json" if args.plan else "fusion.json")).write_text(raw)
-        if not args.plan:
+        if not args.plan and not incomplete:
             (args.out/"transcript.md").write_text("\n\n".join(
                 f"<!-- page {p['page']} -->\n\n"+p["text"] for p in result["pages"])+"\n")
-    if not args.plan and any("no_transcript" in p["issues"] for p in result["pages"]):
+    if incomplete:
         return 2
     return 0
 

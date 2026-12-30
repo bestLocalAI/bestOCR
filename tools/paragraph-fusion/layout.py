@@ -99,6 +99,26 @@ def fractions(lines,drawings,width):
                             members=[t["id"] for t in parts]))
     return lines,objects
 
+def image_coverage(page):
+    """Estimate union area on a fixed grid. Count overlapping image tiles once."""
+    import pymupdf as fitz
+    bounds = page.rect * page.derotation_matrix
+    if bounds.is_empty:
+        return 0
+    steps = 256
+    masks = [0] * steps
+    for image in page.get_image_info():
+        rect = fitz.Rect(image["bbox"]) & bounds
+        if rect.is_empty:
+            continue
+        x0, x1 = (round((v - bounds.x0) * steps / bounds.width) for v in (rect.x0, rect.x1))
+        y0, y1 = (round((v - bounds.y0) * steps / bounds.height) for v in (rect.y0, rect.y1))
+        mask = ((1 << (x1 - x0)) - 1) << x0
+        for y in range(y0, y1):
+            masks[y] |= mask
+    return sum(mask.bit_count() for mask in masks) / (steps * steps)
+
+
 def extract(page):
     import pymupdf as fitz
     width = page.cropbox.width
@@ -144,8 +164,7 @@ def extract(page):
                             for l in b.get("lines",[])):
         signals.append("orientation_review")
     text="".join(t["text"] for t in lines+tables+ratios)
-    coverage=max((fitz.Rect(i["bbox"]).get_area()/max(1,page.rect.get_area())
-                  for i in page.get_image_info()), default=0)
+    coverage=image_coverage(page)
     usable = bool(text.strip()) and "\ufffd" not in text and any(c.isalnum() for c in text)
     return dict(page=page.number+1,native=group(ordered),signals=signals,usable=usable,
                 image_fraction=round(coverage,3),raw=original+tables+ratios,

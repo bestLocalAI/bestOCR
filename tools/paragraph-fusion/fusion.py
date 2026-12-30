@@ -27,7 +27,7 @@ def cleanup(text, witness=""):
             changes.append([m.group(),word])
             return word
         return a+"-"+b
-    text=re.sub(r"([^\W\d_]{2,})-\s*\n\s*([a-z][a-z]+)",join,text)
+    text=re.sub(r"\b([^\W\d_]{2,})-\s*\n\s*([a-z][a-z]+)",join,text)
     text=re.sub(r"(?<=[\u3400-\u9fff])\s*\n\s*(?=[\u3400-\u9fff])","",text)
     return re.sub(r"[ \t]*\n[ \t]*"," ",text).strip(),changes
 
@@ -60,15 +60,38 @@ class Table(HTMLParser):
     def handle_comment(self,data):
         self.ok=False
 
+def markdown_cells(line):
+    # Only the first and last pipes can be borders. Adjacent pipes denote
+    # empty cells and must not be stripped. Escaped pipes are out of scope.
+    body = line.strip().removeprefix("|").removesuffix("|")
+    return [cell.strip() for cell in body.split("|")]
+
+
+def divider(cells):
+    return all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells)
+
+
+def table_start(lines, i):
+    header = lines[i].strip()
+    return ("|" in header and
+            (header.startswith("|") or
+             (i + 1 < len(lines) and "|" in lines[i+1] and
+              divider(markdown_cells(lines[i+1])))))
+
+
 def table_rows(s):
     if s.lower().startswith("<table"):
+        if "<!" in s or "<?" in s:
+            return []
         parser=Table()
         parser.feed(s)
         parser.close()
         rows=parser.rows if parser.ok and not parser.stack and s.lower().count("<table")==1 else []
     else:
-        rows=[[c.strip() for c in l.strip().strip("|").split("|")] for l in s.splitlines()]
-        if len(rows)<3 or not all(re.fullmatch(":?-{3,}:?",v) for v in rows[1]):
+        if r"\|" in s:
+            return []
+        rows=[markdown_cells(line) for line in s.splitlines()]
+        if len(rows)<3 or len(rows[1])!=len(rows[0]) or not divider(rows[1]):
             return []
         del rows[1]
     if len(rows)<2 or len(rows[0])<2 or any(len(row)!=len(rows[0]) for row in rows):
@@ -105,13 +128,13 @@ def parse(text):
             else:
                 ok=ok and raw.count(r"\[")==raw.count(r"\]")==1
             emit("table" if html else "math",start,i,ok)
-        elif s.startswith("|") and "|" in s[1:]:
-            while i<len(lines) and lines[i].lstrip().startswith("|"):
+        elif table_start(lines, i-1):
+            while i<len(lines) and "|" in lines[i] and not lines[i].strip().lower().startswith(("$$",r"\[","<table")):
                 i+=1
             emit("table",start,i,bool(table_rows("\n".join(lines[start:i]).strip())))
         else:
-            while i<len(lines) and lines[i].strip() and not lines[i].strip().lower().startswith(
-                    ("$$",r"\[","<table","|")):
+            while (i<len(lines) and lines[i].strip() and not table_start(lines,i)
+                   and not lines[i].strip().lower().startswith(("$$",r"\[","<table"))):
                 i+=1
             emit("text",start,i)
     return blocks
@@ -176,7 +199,9 @@ def align(a,b):
                     # Only exact-size projection permits transferring paragraph breaks.
                     if len(x)!=len(y):
                         continue
-                    sim=SequenceMatcher(None,x,y,autojunk=False).ratio()
+                    # The projector permits substitutions only. Compare positions
+                    # in O(tokens) here and check shifts once on the chosen path.
+                    sim = 1.0 if x == y else sum(l == r for l, r in zip(x, y)) / len(x)
                     if sim>=MIN_SCORE:
                         edge(u,v,(1-sim)*(u+v)+.09*(u+v-2),sim)
     path=[]
@@ -188,7 +213,11 @@ def align(a,b):
 
 def project(a,b):
     """Copy native slices at verified OCR boundaries. Return None on unsafe edits."""
-    native=" ".join(x["text"] for x in a)
+    native = a[0]["text"]
+    for block in a[1:]:
+        following = block["text"]
+        separator = "" if re.match(r"[\u3400-\u9fff]{2}",native[-1:]+following[:1]) else " "
+        native += separator + following
     nt=list(TOKEN.finditer(native))
     ot=[t for x in b for t in tokens(unmark(x["text"]))]
     if len(nt)!=len(ot) or not nt:
@@ -196,7 +225,7 @@ def project(a,b):
     x=[key(t.group()) for t in nt]
     y=[key(t) for t in ot]
     # An insertion plus deletion can have equal total length. Refuse shifted spans.
-    if any(op in ("insert","delete") or (op=="replace" and (i2-i!=j2-j or i2-i>2))
+    if x != y and any(op in ("insert","delete") or (op=="replace" and (i2-i!=j2-j or i2-i>2))
            for op,i,i2,j,j2 in SequenceMatcher(None,x,y,autojunk=False).get_opcodes()):
         return None
     edits=[{"token":i,"native":t.group(),"ocr":ot[i],"offset":list(t.span())}
@@ -231,12 +260,29 @@ def project(a,b):
     return native,edits,replacements,cuts
 
 def fuse(blocks,ocr):
+    # Bound expensive parsing and witness searches before processing huge pages.
+    over_budget = len(blocks) > 100 or len(ocr) + sum(len(t["text"]) for t in blocks) > 50000
+    if over_budget:
+        items = [dict(kind=t["kind"], text=t["text"], source="native_fallback",
+                      refs=t["refs"], ocr=[], reason="alignment_budget", score=0, joins=[])
+                 for t in blocks]
+        rejected = [dict(id="o0", kind="page", text=ocr, valid=False,
+                         lines=[1, len(ocr.splitlines())])] if ocr else []
+        return items, rejected, [dict(id=t["id"], reason="alignment_budget") for t in rejected]
     b=parse(ocr)
     a=[]
     for t in blocks:
         text,joins=cleanup(t["text"],ocr) if t["kind"]=="text" else (t["text"],[])
         a.append(dict(t,text=text,joins=joins))
     def signature(t):
+        # Compare content on both sides, not the OCR delimiters or table markup.
+        if t["kind"] == "math":
+            body = t["text"].strip()[2:-2] if "valid" in t else t.get("fingerprint", t["text"])
+            return "math", math_plain(body)
+        if t["kind"] == "table":
+            rows = (table_rows(t["text"].strip()) if "valid" in t else
+                    [line.split("|") for line in t["text"].splitlines()])
+            return "table", tuple(tuple(" ".join(cell.split()) for cell in row) for row in rows)
         return t["kind"],key(" ".join(t["text"].split()))
     counts=[Counter(map(signature,seq)) for seq in (a,b)]
     def ambiguous(t):
