@@ -202,7 +202,8 @@ bestocr evidence ingest <run-id>                # runlog → T2 rows (explicit g
 ```
 
 `consensus` runs ≥2 local engines over the same input, aligns items
-(line-primary, table cells split), and adjudicates disagreements with a
+by line and by cell for Markdown pipe rows and simple rectangular HTML
+tables, and adjudicates disagreements with a
 **pluggable adjudicator** (`--adjudicator`, default `ds-lite`): six models ship
 — `ds-lite`, `majority` (the control), `ds-full` (character-level directional
 confusion), `prior-weighted` (competence prior from measured T2 `word_recall`

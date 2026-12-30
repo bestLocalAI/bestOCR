@@ -5,8 +5,8 @@ import Foundation
 struct Consensus: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Multi-engine consensus OCR: run several engines over the same input, "
-            + "align items (line-primary; table cells split for markdown pipe rows only "
-            + "— HTML tables from doc.* engines are NOT split, #40), and adjudicate "
+            + "align lines and cells (Markdown pipe rows and simple HTML tables, "
+            + "with a line fallback for merged or irregular grids), and adjudicate "
             + "with a Dawid-Skene-lite estimator. Writes <stem>.consensus.md (transcript, "
             + "low-consensus items marked ⚠) and <stem>.consensus.json (per-engine "
             + "competence + low-consensus review list).")

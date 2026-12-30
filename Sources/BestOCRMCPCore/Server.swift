@@ -223,8 +223,8 @@ public actor BestOCRMCPServer {
             Tool(
                 name: "consensus",
                 description: "Multi-engine consensus OCR: run several engines over the same "
-                    + "input, align items (line-primary; table cells split for markdown "
-                    + "pipe rows only — HTML tables from doc.* engines are NOT split, #40), "
+                    + "input, align lines and cells (Markdown pipe rows and simple HTML "
+                    + "tables, with a line fallback for merged or irregular grids), "
                     + "adjudicate with a selectable estimator (see `adjudicator`; "
                     + "Dawid-Skene-lite by default). Writes <stem>.consensus.md (⚠ marks "
                     + "low-consensus items) + <stem>.consensus.json (per-engine competence, "
