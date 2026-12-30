@@ -1,4 +1,5 @@
 """PDF adapter. Coordinates in points, top-left origin. No OCR or network."""
+from bisect import bisect_right
 from collections import defaultdict
 import re
 
@@ -133,6 +134,10 @@ def group(lines):
     for g in blocks:
         item = dict(kind=g[0]["kind"], text="\n".join(t["text"] for t in g),
                     refs=[t["id"] for t in g])
+        if item["kind"] == "table":
+            for key in ("cells", "table_issue"):
+                if key in g[0]:
+                    item[key] = g[0][key]
         if "column" in g[0]:
             item["column"] = g[0]["column"]
         if item["kind"] == "text" and g[0]["size"] >= HEADING_PT:
@@ -219,6 +224,49 @@ def script_fingerprint(spans):
     return "".join(parts).strip()
 
 
+def table_evidence(table, lines):
+    """Map each source line to one ruled cell before comparing OCR markup.
+
+    PyMuPDF uses None for a merged position and an empty string for an
+    ordinary blank. The flattened fallback string cannot distinguish these.
+    """
+    rows = table.extract()
+    evidence = {"cells": rows}
+    boxes = [row.cells for row in table.rows]
+    if any(box is None for row in boxes for box in row):
+        return dict(evidence, table_issue="merged_cell")
+    xs = [box[0] for box in boxes[0]]
+    ys = [row[0][1] for row in boxes]
+    if xs != sorted(xs) or ys != sorted(ys) or any(
+            len(row) != len(xs) or any(abs(box[0]-xs[j]) > 1 or abs(box[1]-ys[i]) > 1
+                                       for j, box in enumerate(row))
+            for i, row in enumerate(boxes)):
+        return dict(evidence, table_issue="irregular_grid")
+
+    assigned = [[[] for _ in row] for row in boxes]
+    for line in sorted(lines, key=lambda t: (t["box"][1], t["box"][0])):
+        x, y, r, b = line["box"]
+        i = bisect_right(ys, (y+b)/2) - 1
+        j = bisect_right(xs, (x+r)/2) - 1
+        if i < 0 or j < 0:
+            return dict(evidence, table_issue="outside_cell")
+        left, top, right, bottom = boxes[i][j]
+        if x < left-2 or y < top-2 or r > right+2 or b > bottom+2:
+            return dict(evidence, table_issue="cross_cell_line")
+        assigned[i][j].append(line)
+
+    evidence["cell_refs"] = [[[t["id"] for t in cell] for cell in row] for row in assigned]
+    source = [["\n".join(t["text"] for t in cell) for cell in row] for row in assigned]
+    if any(source[i][j].split() != (value or "").split()
+           for i, row in enumerate(rows) for j, value in enumerate(row)):
+        # A disagreement cannot be resolved using the OCR candidate itself.
+        # Keep every original line, including digits lost by the table reader.
+        evidence.update(cells=source, extracted_cells=rows, table_issue="cell_text_mismatch")
+    elif any("fingerprint" in t for t in lines):
+        evidence["table_issue"] = "typeset_cell"
+    return evidence
+
+
 def extract(page):
     import pymupdf as fitz
     width = page.cropbox.width
@@ -264,10 +312,11 @@ def extract(page):
             if not cells:
                 continue
             lines=[l for l in lines if l not in cells]
-            rows=table.extract()
+            evidence = table_evidence(table, cells)
+            rows = evidence["cells"]
             tables.append(dict(id=f"t{len(tables)}",kind="table",box=list(rect),size=0,
                                text="\n".join(" | ".join(v or "" for v in row) for row in rows),
-                               members=[c["id"] for c in cells]))
+                               members=[c["id"] for c in cells], **evidence))
     lines,ratios=fractions(lines,drawings)
     lines,removed=remove_numbers(lines,width)
     ordered,cols=reading_order(lines+tables+ratios,width)

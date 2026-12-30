@@ -7,3 +7,4 @@
 - [x] 以錯開的雙欄和欄內結構測試 Column reading order，驗證各欄連續且跨欄區段不互換。
 - [x] 實作 Paragraph match evidence，測試反向欄序、跨欄續句、短段落衝突與來源完整性。
 - [x] 以行內及展示式測試 Formula verification，核對分數、控制字與上下標的作用範圍。
+- [x] 實作 Table cell evidence，逐格核對 PDF 格線、原始行與轉錄，測試換行、豎線、空白格及數字遺失。

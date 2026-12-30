@@ -67,3 +67,17 @@ The worker SHALL verify case, operators, script attachment and fraction groups b
 
 - **WHEN** the native equation contains x₁₂ and OCR supplies x_12
 - **THEN** keep the native equation for review, accepting x_{12} only when the rest of the equation also matches
+
+### Requirement: Table cell evidence
+
+The worker SHALL use native ruled cell boundaries to compare the full grid and retain the original line IDs for each assignable cell.
+
+#### Scenario: Literal separator and wrapped label
+
+- **WHEN** a PDF cell contains a pipe or wraps onto another line
+- **THEN** only OCR markup preserving the same grid and cell contents can replace the native table
+
+#### Scenario: Ambiguous cell or conflicting value
+
+- **WHEN** a merged position appears as a blank, a script loses its position or the table reader disagrees with its assigned source lines
+- **THEN** keep the native table for review, retain both readings on a text mismatch and exclude unverified OCR

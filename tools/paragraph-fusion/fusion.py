@@ -52,6 +52,9 @@ class Table(HTMLParser):
             self.rows.append([])
         if tag in ("td","th"):
             self.rows[-1].append("")
+    def handle_startendtag(self, tag, attrs):
+        # HTML cells require explicit closing tags in the supported dialect.
+        self.ok = False
     def handle_endtag(self,tag):
         if not self.stack or self.stack.pop()!=tag:
             self.ok=False
@@ -64,10 +67,12 @@ class Table(HTMLParser):
         self.ok=False
 
 def markdown_cells(line):
-    # Only the first and last pipes can be borders. Adjacent pipes denote
-    # empty cells and must not be stripped. Escaped pipes are out of scope.
-    body = line.strip().removeprefix("|").removesuffix("|")
-    return [cell.strip() for cell in body.split("|")]
+    # Strip at most one unescaped border per side. Keep adjacent empty
+    # cells and interpret a single escaped pipe as cell content.
+    body = line.strip().removeprefix("|")
+    if body.endswith("|") and not body.endswith(r"\|"):
+        body = body[:-1]
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", body)]
 
 
 def divider(cells):
@@ -91,7 +96,7 @@ def table_rows(s):
         parser.close()
         rows=parser.rows if parser.ok and not parser.stack and s.lower().count("<table")==1 else []
     else:
-        if r"\|" in s:
+        if r"\\|" in s:  # Ambiguous multi-backslash escapes are unsupported.
             return []
         rows=[markdown_cells(line) for line in s.splitlines()]
         if len(rows)<3 or len(rows[1])!=len(rows[0]) or not divider(rows[1]):
@@ -108,6 +113,11 @@ def parse(text):
     def emit(kind,start,end,valid=True):
         blocks.append(dict(id=f"o{len(blocks)}",kind=kind,lines=[start+1,end],
                            text="\n".join(lines[start:end]),valid=valid))
+    def emit_table(start, end):
+        rows = table_rows("\n".join(lines[start:end]).strip())
+        emit("table", start, end, bool(rows))
+        if rows:
+            blocks[-1]["cells"] = rows
     i=0
     while i<len(lines):
         s=lines[i].strip()
@@ -130,19 +140,20 @@ def parse(text):
                         (following.startswith(("$$", r"\[", "<table")) or table_start(lines, i))):
                     break
                 i += 1
+            if html:
+                emit_table(start, i)
+                continue
             raw="\n".join(lines[start:i]).strip()
             ok=raw.lower().endswith(end) and len(raw)>2*len(end)
-            if html:
-                ok=bool(table_rows(raw))
-            elif end=="$$":
+            if end=="$$":
                 ok=ok and raw.count("$$")==2
             else:
                 ok=ok and raw.count(r"\[")==raw.count(r"\]")==1
-            emit("table" if html else "math",start,i,ok)
+            emit("math",start,i,ok)
         elif table_start(lines, i-1):
             while i<len(lines) and "|" in lines[i] and not lines[i].strip().lower().startswith(("$$",r"\[","<table")):
                 i+=1
-            emit("table",start,i,bool(table_rows("\n".join(lines[start:i]).strip())))
+            emit_table(start, i)
         else:
             while (i<len(lines) and lines[i].strip() and not table_start(lines,i)
                    and not lines[i].strip().lower().startswith(("$$",r"\[","<table"))):
@@ -150,15 +161,29 @@ def parse(text):
             emit("text",start,i)
     return blocks
 
+def table_key(t):
+    """One shape-aware comparison for matches, repeats and column anchors."""
+    if t.get("table_issue"):
+        return None
+    if "cells" in t:
+        rows = t["cells"]
+    elif "valid" in t:
+        rows = table_rows(t["text"].strip())
+    else:
+        # Compatibility for hand-authored text-only blocks from the first trial.
+        rows = [line.split("|") for line in t["text"].splitlines()]
+    return tuple(tuple(" ".join(cell.split()) for cell in row) for row in rows)
+
+
 def compatible(n,o):
     if not o["valid"] or n["kind"]!=o["kind"]:
         return False
     raw=o["text"].strip()
     if n["kind"]=="math":
         return verified_math(n.get("fingerprint",n["text"]),raw[2:-2])
-    rows=table_rows(raw)
-    normal=lambda rows:[[" ".join(v.split()) for v in row] for row in rows]
-    return bool(rows) and normal(rows)==normal([l.split("|") for l in n["text"].splitlines()])
+    grid = table_key(n)
+    return bool(grid) and grid == table_key(o)
+
 
 def inline_text(match, native):
     # Match a compact form such as x_i only if it occurs in the text layer.
@@ -187,9 +212,7 @@ def signature(t):
         body = t["text"].strip()[2:-2] if ocr else t.get("fingerprint", t["text"])
         return "math", math_plain(body) or ("unsupported", ocr, body)
     if t["kind"] == "table":
-        rows = (table_rows(t["text"].strip()) if ocr else
-                [line.split("|") for line in t["text"].splitlines()])
-        return "table", tuple(tuple(" ".join(cell.split()) for cell in row) for row in rows)
+        return "table", table_key(t) or ("unsupported", ocr, t["text"])
     return "text", key(" ".join((unmark(t["text"]) if ocr else t["text"]).split()))
 
 
@@ -280,11 +303,11 @@ def align(a,b):
 
     # When a block has a unique exact counterpart, do not let a near-duplicate
     # claim it as a substitution merely because OCR read the columns backwards.
-    def unique(seq):
-        keys = list(map(signature, seq))
+    def unique(keys):
         counts = Counter(keys)
         return {k: i for i, k in enumerate(keys) if counts[k] == 1}
-    native, ocr = unique(a), unique(b)
+    native_keys, ocr_keys = list(map(signature, a)), list(map(signature, b))
+    native, ocr = unique(native_keys), unique(ocr_keys)
     anchors = {i: ocr[k] for k, i in native.items() if k in ocr}
     reverse = {j: i for i, j in anchors.items()}
 
@@ -313,7 +336,13 @@ def align(a,b):
             if i==m or j==n or a[i]["kind"]!=b[j]["kind"]:
                 continue
             if a[i]["kind"]!="text":
-                if compatible(a[i],b[j]):
+                # Reuse the grid keys for every candidate. Invalid and unsupported
+                # tables have distinct signatures on the two sides.
+                if a[i]["kind"] == "table":
+                    matched = native_keys[i] == ocr_keys[j]
+                else:
+                    matched = compatible(a[i], b[j])
+                if matched:
                     edge(1,1,0,1)
                 continue
             for u in range(1,min(LIMIT,m-i)+1):
@@ -423,7 +452,9 @@ def fuse(blocks,ocr):
             excluded.append(dict(id=b[j]["id"],reason="unmatched_ocr"))
             continue
         reason=None
-        if any(ambiguous(t) for t in left+right):
+        if a[i].get("table_issue"):
+            reason = a[i]["table_issue"]
+        elif any(ambiguous(t) for t in left+right):
             reason="ambiguous_repeat"
         elif not v:
             reason="unmatched_native" if a[i]["kind"]=="text" else "structure_unverified"
