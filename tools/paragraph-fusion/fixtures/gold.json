@@ -1,0 +1,51 @@
+[
+  [
+    "Persistence after feedback",
+    "An experimental study of effort beliefs.",
+    "Early success can change how students interpret later feedback.",
+    "The estimated slope was positive in both groups.",
+    "A follow-up analysis used 120 observations.",
+    "$$\ny = 2x + 1\n$$",
+    "| Group | N |\n| --- | --- |\n| A | 70 |\n| B | 50 |",
+    "The two groups completed the same task."
+  ],
+  [
+    "Appendix",
+    "All measures were repeated."
+  ],
+  [
+    "Scanned appendix",
+    "The original scan contains no text layer."
+  ],
+  [
+    "Results",
+    "The mean score rose from 12 to 15 after practice.",
+    "<table>\n<tr><th>Time</th><th>Mean</th></tr>\n<tr><td>Pre</td><td>12</td></tr>\n<tr><td>Post</td><td>15</td></tr>\n</table>",
+    "No participant withdrew before the last session."
+  ],
+  [
+    "Repeated measures",
+    "The same prompt was shown twice.",
+    "The same prompt was shown twice.",
+    "A separate sample completed the task."
+  ],
+  [
+    "Measurement notes",
+    "We retain the original response categories and report the observed counts.",
+    "All groups completed the same questionnaire before feedback.",
+    "The scoring protocol was fixed in advance and used throughout the entire project.",
+    "Each participant had a separate study code."
+  ],
+  [
+    "Estimation",
+    "We use $x_i$ for the observed score.",
+    "\\[\nz = x + 3\n\\]",
+    "The sensitivity analysis retained the original labels."
+  ],
+  [
+    "A ratio of totals",
+    "We divided the two quantities.",
+    "$$\nR = \\frac{a + b}{c + d}\n$$",
+    "Both terms were measured at baseline."
+  ]
+]

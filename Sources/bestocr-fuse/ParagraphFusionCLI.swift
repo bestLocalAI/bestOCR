@@ -1,0 +1,115 @@
+import BestOCRKit
+import Foundation
+
+private typealias Bridge = ParagraphFusionBridge
+
+private enum FusionError: Error {
+    case usage, outputExists, workerFailed, timedOut, invalidResponse
+}
+
+private struct Worker: Sendable {
+    let python: URL
+    let scripts: URL
+    let temp: URL
+    let backend: String
+    var pdf: URL { temp.appendingPathComponent("input.pdf") }
+
+    // Never interpolate file names in a shell. The private temp directory
+    // holds both the input snapshot and bounded, single-flight worker output.
+    private func call(_ name: String, _ args: [String], allowKey: Bool = false) async throws -> Data {
+        try Task.checkCancellation()
+        let file = temp.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: file, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let output = try FileHandle(forWritingTo: file)
+        defer { try? output.close() }
+        let process = Process()
+        process.executableURL = python
+        process.arguments = ["-E", "-s", scripts.appendingPathComponent(name).path] + args
+        var env = ProcessInfo.processInfo.environment
+        if !allowKey { env.removeValue(forKey: "OMLX_API_KEY") }
+        process.environment = env
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        try process.run()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(420))
+        do {
+            while process.isRunning {
+                guard ContinuousClock.now < deadline else { throw FusionError.timedOut }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        } catch {
+            if process.isRunning { process.terminate() }
+            throw error
+        }
+        guard process.terminationStatus == 0 else { throw FusionError.workerFailed }
+        guard try output.offset() <= 64 * 1024 * 1024 else { throw FusionError.invalidResponse }
+        return try Data(contentsOf: file)
+    }
+
+    func fuse(_ request: Data, plan: Bool) async throws -> Data {
+        let input = temp.appendingPathComponent("request.json")
+        try request.write(to: input, options: .atomic)
+        return try await call("run.py", [pdf.path, input.path] + (plan ? ["--plan"] : []))
+    }
+
+    private struct RawReceipt: Decodable {
+        let engine, platform, model, runtime, quant, text: String
+        let dpi: Int
+        let degenerate: Bool
+    }
+
+    func recognize(_ page: Int) async throws -> Bridge.Receipt? {
+        do {
+            let data = try await call("local_ocr.py", [pdf.path, String(page), backend],
+                                      allowKey: backend != "tesseract")
+            let r = try JSONDecoder().decode(RawReceipt.self, from: data)
+            return try Bridge.Receipt(engine: r.engine, platform: r.platform,
+                                      model: r.model, runtime: r.runtime, quant: r.quant,
+                                      dpi: r.dpi, text: r.text, degenerate: r.degenerate)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            FileHandle.standardError.write(Data("Page \(page): local OCR unavailable\n".utf8))
+            return nil
+        }
+    }
+}
+
+@main
+struct ParagraphFusionCLI {
+    static func main() async throws {
+        let args = CommandLine.arguments
+        guard args.count == 6, ["tesseract", "glm", "ovis"].contains(args[5]),
+              args[1].hasPrefix("/"), args[2].hasPrefix("/") else {
+            FileHandle.standardError.write(Data(
+                "Usage: bestocr-fuse /absolute/python /absolute/tools/paragraph-fusion input.pdf new-output-dir tesseract|glm|ovis\n".utf8))
+            throw FusionError.usage
+        }
+        let fm = FileManager.default
+        let dest = URL(fileURLWithPath: args[4])
+        guard !fm.fileExists(atPath: dest.path) else { throw FusionError.outputExists }
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let permissions: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
+        try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: permissions)
+        defer { try? fm.removeItem(at: temp) }
+        let worker = Worker(python: URL(fileURLWithPath: args[1]),
+                            scripts: URL(fileURLWithPath: args[2]), temp: temp, backend: args[5])
+        let source = URL(fileURLWithPath: args[3]).resolvingSymlinksInPath()
+        try fm.copyItem(at: source, to: worker.pdf)
+        let report = TriageProbe.run(inputPath: worker.pdf.path)
+        let result = try await Bridge.execute(report: report) { data, plan in
+            try await worker.fuse(data, plan: plan)
+        } recognize: { page, _ in
+            try await worker.recognize(page)
+        }
+        let pages = try JSONDecoder().decode(Bridge.Response.self, from: result).pages
+        let md = pages.map { "<!-- page \($0.page) -->\n\n" + ($0.text ?? "") }.joined(separator: "\n\n")
+        try fm.createDirectory(at: dest, withIntermediateDirectories: false, attributes: permissions)
+        try result.write(to: dest.appendingPathComponent("fusion.json"), options: .withoutOverwriting)
+        try Data((md + "\n").utf8).write(to: dest.appendingPathComponent("transcript.md"),
+                                         options: .withoutOverwriting)
+        print("Review pages: \(pages.filter { $0.review == true }.map(\.page))")
+    }
+}

@@ -1,0 +1,283 @@
+"""Pure paragraph fusion. No PDF dependency, engine selection, or external I/O."""
+import re
+import unicodedata
+from collections import Counter
+from difflib import SequenceMatcher
+from functools import lru_cache
+from html.parser import HTMLParser
+
+TOKEN = re.compile(r"[\u3400-\u9fff\u3040-\u30ff]|[^\W_\u3400-\u9fff\u3040-\u30ff]+|[^\s]")
+INLINE = re.compile(r"(?<!\\)\$([^$\n]+)\$|\\\((.+?)\\\)")
+LIMIT = 3
+MIN_SCORE = .76
+
+def key(s):
+    return unicodedata.normalize("NFKC",s).casefold()
+
+def tokens(s):
+    return TOKEN.findall(s)
+
+def cleanup(text, witness=""):
+    """Never infer a compound from a line break alone."""
+    changes=[]
+    def join(m):
+        a,b=m.groups()
+        word=a+b
+        if re.search(r"(?<!\w)"+re.escape(word)+r"(?!\w)",witness,re.I):
+            changes.append([m.group(),word])
+            return word
+        return a+"-"+b
+    text=re.sub(r"([^\W\d_]{2,})-\s*\n\s*([a-z][a-z]+)",join,text)
+    text=re.sub(r"(?<=[\u3400-\u9fff])\s*\n\s*(?=[\u3400-\u9fff])","",text)
+    return re.sub(r"[ \t]*\n[ \t]*"," ",text).strip(),changes
+
+class Table(HTMLParser):
+    """A deliberately small inert table dialect. Reject broken tags and attributes."""
+    def __init__(self):
+        super().__init__()
+        self.stack=[]
+        self.rows=[]
+        self.ok=True
+    def handle_starttag(self,tag,attrs):
+        parents={"table":[None],"thead":["table"],"tbody":["table"],"tfoot":["table"],
+                 "tr":["table","thead","tbody","tfoot"],"td":["tr"],"th":["tr"]}
+        if (self.stack[-1] if self.stack else None) not in parents.get(tag,[]) or attrs:
+            self.ok=False
+            return
+        self.stack.append(tag)
+        if tag=="tr":
+            self.rows.append([])
+        if tag in ("td","th"):
+            self.rows[-1].append("")
+    def handle_endtag(self,tag):
+        if not self.stack or self.stack.pop()!=tag:
+            self.ok=False
+    def handle_data(self,data):
+        if self.stack and self.stack[-1] in ("td","th"):
+            self.rows[-1][-1]+=data
+        elif data.strip():
+            self.ok=False
+    def handle_comment(self,data):
+        self.ok=False
+
+def table_rows(s):
+    if s.lower().startswith("<table"):
+        parser=Table()
+        parser.feed(s)
+        parser.close()
+        rows=parser.rows if parser.ok and not parser.stack and s.lower().count("<table")==1 else []
+    else:
+        rows=[[c.strip() for c in l.strip().strip("|").split("|")] for l in s.splitlines()]
+        if len(rows)<3 or not all(re.fullmatch(":?-{3,}:?",v) for v in rows[1]):
+            return []
+        del rows[1]
+    if len(rows)<2 or len(rows[0])<2 or any(len(row)!=len(rows[0]) for row in rows):
+        return []
+    return rows
+
+def parse(text):
+    """Segment Markdown with display/table precedence. IDs index this page only."""
+    lines=text.splitlines()
+    blocks=[]
+    def emit(kind,start,end,valid=True):
+        blocks.append(dict(id=f"o{len(blocks)}",kind=kind,lines=[start+1,end],
+                           text="\n".join(lines[start:end]),valid=valid))
+    i=0
+    while i<len(lines):
+        s=lines[i].strip()
+        if not s:
+            i+=1
+            continue
+        start=i
+        i+=1
+        if s.startswith(("$$",r"\[")) or s.lower().startswith("<table"):
+            html=s.lower().startswith("<table")
+            end="</table>" if html else ("$$" if s.startswith("$$") else r"\]")
+            while i<len(lines) and not (lines[i-1].strip().lower().endswith(end)
+                                         and (i>start+1 or len(s)>len(end))):
+                i+=1
+            raw="\n".join(lines[start:i]).strip()
+            ok=raw.lower().endswith(end) and len(raw)>2*len(end)
+            if html:
+                ok=bool(table_rows(raw))
+            elif end=="$$":
+                ok=ok and raw.count("$$")==2
+            else:
+                ok=ok and raw.count(r"\[")==raw.count(r"\]")==1
+            emit("table" if html else "math",start,i,ok)
+        elif s.startswith("|") and "|" in s[1:]:
+            while i<len(lines) and lines[i].lstrip().startswith("|"):
+                i+=1
+            emit("table",start,i,bool(table_rows("\n".join(lines[start:i]).strip())))
+        else:
+            while i<len(lines) and lines[i].strip() and not lines[i].strip().lower().startswith(
+                    ("$$",r"\[","<table","|")):
+                i+=1
+            emit("text",start,i)
+    return blocks
+
+def math_plain(s):
+    return re.sub(r"\s","",s).replace(r"\times","×").replace(r"\leq","≤")
+
+def compatible(n,o):
+    if not o["valid"] or n["kind"]!=o["kind"]:
+        return False
+    raw=o["text"].strip()
+    if n["kind"]=="math":
+        inner=raw[2:-2]
+        return (bool(inner.strip()) and inner.count("{")==inner.count("}")
+                and math_plain(n.get("fingerprint",n["text"]))==math_plain(inner))
+    rows=table_rows(raw)
+    normal=lambda rows:[[" ".join(v.split()) for v in row] for row in rows]
+    return bool(rows) and normal(rows)==normal([l.split("|") for l in n["text"].splitlines()])
+
+def unmark(s):
+    return INLINE.sub(lambda m:m[1] or m[2],s)
+
+def align(a,b):
+    """Global monotone shortest path. Skip edges cover omissions on either side."""
+    m,n=len(a),len(b)
+    if max(m,n)>100 or sum(len(x["text"]) for x in a+b)>50000:
+        return [(i,0,1,0,0) for i in range(m)]+[(m,j,0,1,0) for j in range(n)]
+    @lru_cache(None)
+    def words(side,i,k):
+        seq=a if side==0 else b
+        return tuple(key(t) for x in seq[i:i+k] for t in tokens(unmark(x["text"])))
+    costs={(0,0):0}
+    back={}
+    for i in range(m+1):
+        for j in range(n+1):
+            def edge(u,v,cost,score=0):
+                dst=(i+u,j+v)
+                total=costs[i,j]+cost
+                if total<costs.get(dst,float("inf")):
+                    costs[dst]=total
+                    back[dst]=(i,j,u,v,score)
+            if i<m:
+                edge(1,0,.62)
+            if j<n:
+                edge(0,1,.62)
+            if i==m or j==n or a[i]["kind"]!=b[j]["kind"]:
+                continue
+            if a[i]["kind"]!="text":
+                if compatible(a[i],b[j]):
+                    edge(1,1,0,1)
+                continue
+            for u in range(1,min(LIMIT,m-i)+1):
+                if a[i+u-1]["kind"]!="text":
+                    break
+                x=words(0,i,u)
+                for v in range(1,min(LIMIT,n-j)+1):
+                    if b[j+v-1]["kind"]!="text":
+                        break
+                    y=words(1,j,v)
+                    if not min(len(x),len(y)) or max(len(x),len(y))>400:
+                        continue
+                    # Only exact-size projection permits transferring paragraph breaks.
+                    if len(x)!=len(y):
+                        continue
+                    sim=SequenceMatcher(None,x,y,autojunk=False).ratio()
+                    if sim>=MIN_SCORE:
+                        edge(u,v,(1-sim)*(u+v)+.09*(u+v-2),sim)
+    path=[]
+    while m or n:
+        step=back[m,n]
+        path.append(step)
+        m,n=step[:2]
+    return path[::-1]
+
+def project(a,b):
+    """Copy native slices at verified OCR boundaries. Return None on unsafe edits."""
+    native=" ".join(x["text"] for x in a)
+    nt=list(TOKEN.finditer(native))
+    ot=[t for x in b for t in tokens(unmark(x["text"]))]
+    if len(nt)!=len(ot) or not nt:
+        return None
+    x=[key(t.group()) for t in nt]
+    y=[key(t) for t in ot]
+    # An insertion plus deletion can have equal total length. Refuse shifted spans.
+    if any(op in ("insert","delete") or (op=="replace" and (i2-i!=j2-j or i2-i>2))
+           for op,i,i2,j,j2 in SequenceMatcher(None,x,y,autojunk=False).get_opcodes()):
+        return None
+    edits=[{"token":i,"native":t.group(),"ocr":ot[i],"offset":list(t.span())}
+           for i,t in enumerate(nt) if t.group()!=ot[i]]
+    if len(edits)>max(1,len(nt)//4):
+        return None
+    cuts=[]
+    replacements=[]
+    cursor=0
+    for k,block in enumerate(b):
+        s=block["text"]
+        if k and (cursor==0 or cursor>=len(nt)):
+            return None
+        if k and re.search(r"[.!?。！？][”’\"]?$",b[k-1]["text"]):
+            if x[cursor-1]!=y[cursor-1] or x[cursor]!=y[cursor]:
+                return None
+            cuts.append((nt[cursor-1].end(),nt[cursor].start(),"\n\n"))
+        if "$" in INLINE.sub("",s) or r"\(" in INLINE.sub("",s) or r"\)" in INLINE.sub("",s):
+            return None
+        for match in INLINE.finditer(s):
+            start=cursor+len(tokens(unmark(s[:match.start()])))
+            end=start+len(tokens(match[1] or match[2]))
+            if not start or end>=len(nt) or start>=end or x[start-1:end+1]!=y[start-1:end+1]:
+                return None
+            lo,hi=nt[start].start(),nt[end-1].end()
+            if math_plain(native[lo:hi])!=math_plain(match[1] or match[2]):
+                return None
+            replacements.append((lo,hi,match.group()))
+        cursor+=len(tokens(unmark(s)))
+    for lo,hi,val in sorted(cuts+replacements,reverse=True):
+        native=native[:lo]+val+native[hi:]
+    return native,edits,replacements,cuts
+
+def fuse(blocks,ocr):
+    b=parse(ocr)
+    a=[]
+    for t in blocks:
+        text,joins=cleanup(t["text"],ocr) if t["kind"]=="text" else (t["text"],[])
+        a.append(dict(t,text=text,joins=joins))
+    def signature(t):
+        return t["kind"],key(" ".join(t["text"].split()))
+    counts=[Counter(map(signature,seq)) for seq in (a,b)]
+    def ambiguous(t):
+        sig=signature(t)
+        return max(c[sig] for c in counts)>1 and counts[0][sig]!=counts[1][sig]
+    out=[]
+    excluded=[]
+    for i,j,u,v,score in align(a,b):
+        left,right=a[i:i+u],b[j:j+v]
+        if not u:
+            excluded.append(dict(id=b[j]["id"],reason="unmatched_ocr"))
+            continue
+        reason=None
+        if any(ambiguous(t) for t in left+right):
+            reason="ambiguous_repeat"
+        elif not v:
+            reason="unmatched_native" if a[i]["kind"]=="text" else "structure_unverified"
+        elif a[i]["kind"]=="text":
+            # A repair is permitted only with evidence inside this aligned span.
+            local=" ".join(t["text"] for t in right)
+            if any(not re.search(r"(?<!\w)"+re.escape(joined)+r"(?!\w)",local,re.I)
+                   for t in left for _,joined in t["joins"]):
+                reason="unverified_join"
+            else:
+                result=project(left,right)
+                if not result:
+                    reason="unsafe_projection"
+        if reason:
+            for t in blocks[i:i+u]:
+                original=cleanup(t["text"])[0] if t["kind"]=="text" else t["text"]
+                out.append(dict(text=original,kind=t["kind"],source="native_fallback",
+                                refs=t["refs"],ocr=[],reason=reason,score=round(score,4),joins=[]))
+            excluded.extend(dict(id=t["id"],reason=reason) for t in right)
+            continue
+        item=dict(kind=a[i]["kind"],refs=[r for t in left for r in t["refs"]],
+                  ocr=[t["id"] for t in right],score=round(score,4),
+                  joins=[change for t in left for change in t["joins"]])
+        if a[i]["kind"]=="text":
+            text,edits,inline,cuts=result
+            item.update(text=text,source="native_words_ocr_layout",conflicts=edits,inline=inline,cuts=cuts)
+        else:
+            item.update(text=b[j]["text"],source="ocr_structure")
+        out.append(item)
+    return out,b,excluded

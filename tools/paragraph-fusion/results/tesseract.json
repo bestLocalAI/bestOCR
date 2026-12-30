@@ -1,0 +1,62 @@
+{
+  "1": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Persistence after feedback\n\nAn experi- 5 later feedback.\n\nmental study of effort beliefs. 6 The estimated slope was positive\nin both groups.\n\nEarly success can change how\n\nstudents interpret 8 A follow-up analysis used 120 observations.\ny=2x+]1\nGroup N\nA 70\nB 50\n\nThe two groups completed the same task."
+  },
+  "3": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Scanned appendix\n\nThe original scan contains no text layer."
+  },
+  "4": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Results\n\nThe mean score rose from 12 to 15 after practice.\n\nTime Mean\nPre 12\nPost 15\n\nNo participant withdrew before the last session."
+  },
+  "5": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Repeated measures\n\nThe same prompt was shown twice.\nThe same prompt was shown twice.\n\nA separate sample completed the task."
+  },
+  "7": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "Estimation\n\nWe use x_i for the observed score.\n\nZ=x+3\n\nThe sensitivity analysis retained the original labels."
+  },
+  "8": {
+    "engine": "tesseract",
+    "platform": "tesseract",
+    "model": "eng",
+    "quant": "none",
+    "runtime": "tesseract 5.5.0",
+    "dpi": 200,
+    "degenerate": false,
+    "text": "A ratio of totals\n\nWe divided the two quantities.\n\natb\n\nct+d\n\nBoth terms were measured at baseline."
+  }
+}

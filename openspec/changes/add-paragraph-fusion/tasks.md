@@ -1,0 +1,6 @@
+- [x] Implement paragraph fusion and source accounting.
+- [x] Add synthetic PDF and independent transcription expectations.
+- [x] Exercise the local Tesseract and Poppler controls.
+- [x] Add Swift bridge, CLI, skill routing and oMLX evaluation driver.
+- [ ] Run Swift tests and CLI smoke test on macOS.
+- [ ] Compare actual GLM-OCR and OvisOCR2 results on a local oMLX installation.

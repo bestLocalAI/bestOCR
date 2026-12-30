@@ -1,0 +1,122 @@
+{
+  "scripted": {
+    "raw_requested": {
+      "pages": 6,
+      "exact": 2,
+      "token_edits": 23,
+      "gold_tokens": 273,
+      "ter": 0.08425
+    },
+    "fused_requested": {
+      "pages": 6,
+      "exact": 6,
+      "token_edits": 0,
+      "gold_tokens": 273,
+      "ter": 0.0
+    },
+    "fused_document": {
+      "pages": 8,
+      "exact": 8,
+      "token_edits": 0,
+      "gold_tokens": 324,
+      "ter": 0.0
+    },
+    "review_pages": [
+      1,
+      4,
+      5,
+      7
+    ],
+    "unmatched_ocr": 2,
+    "native_fallbacks": 4,
+    "conflicts": 4,
+    "exact_protected": 5,
+    "total_protected": 5
+  },
+  "tesseract": {
+    "raw_requested": {
+      "pages": 6,
+      "exact": 1,
+      "token_edits": 139,
+      "gold_tokens": 273,
+      "ter": 0.50916
+    },
+    "fused_requested": {
+      "pages": 6,
+      "exact": 2,
+      "token_edits": 108,
+      "gold_tokens": 273,
+      "ter": 0.3956
+    },
+    "fused_document": {
+      "pages": 8,
+      "exact": 4,
+      "token_edits": 108,
+      "gold_tokens": 324,
+      "ter": 0.33333
+    },
+    "review_pages": [
+      1,
+      4,
+      5,
+      7,
+      8
+    ],
+    "unmatched_ocr": 9,
+    "native_fallbacks": 11,
+    "conflicts": 0,
+    "exact_protected": 0,
+    "total_protected": 5
+  },
+  "suspect_only": {
+    "pages": [
+      1,
+      4,
+      5,
+      7,
+      8
+    ],
+    "geometry_native": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 108,
+      "gold_tokens": 263,
+      "ter": 0.41065
+    },
+    "pdftotext_layout": {
+      "pages": 5,
+      "exact": 0,
+      "token_edits": 137,
+      "gold_tokens": 263,
+      "ter": 0.52091
+    },
+    "scripted_raw": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 23,
+      "gold_tokens": 263,
+      "ter": 0.08745
+    },
+    "scripted_fused": {
+      "pages": 5,
+      "exact": 5,
+      "token_edits": 0,
+      "gold_tokens": 263,
+      "ter": 0.0
+    },
+    "tesseract_raw": {
+      "pages": 5,
+      "exact": 0,
+      "token_edits": 139,
+      "gold_tokens": 263,
+      "ter": 0.52852
+    },
+    "tesseract_fused": {
+      "pages": 5,
+      "exact": 1,
+      "token_edits": 108,
+      "gold_tokens": 263,
+      "ter": 0.41065
+    }
+  }
+}

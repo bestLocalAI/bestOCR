@@ -1,0 +1,117 @@
+"""Command-line adapter. Use --plan before asking a local OCR engine for pages."""
+import argparse
+import json
+from pathlib import Path
+from contextlib import redirect_stdout
+import sys
+from layout import extract, plan
+from fusion import cleanup, fuse
+
+FIELDS={"text","degenerate","engine","platform","model","runtime","quant","dpi"}
+
+def validate(ocr):
+    if not isinstance(ocr,dict) or set(ocr)!=FIELDS:
+        raise ValueError("invalid OCR fields")
+    if (not isinstance(ocr["text"],str) or type(ocr["degenerate"]) is not bool
+        or type(ocr["dpi"]) is not int or ocr["dpi"]<1
+        or not all(isinstance(ocr[k],str) and ocr[k].strip()
+                   for k in FIELDS-{"text","degenerate","dpi"})):
+        raise ValueError("invalid OCR values")
+    if ocr["platform"] not in {"synthetic","omlx","tesseract","marker"}:
+        raise ValueError("unsupported platform")
+    if ocr["engine"].startswith("cloud.") or (ocr["engine"].startswith("vlm.")
+                                             and ocr["platform"]!="omlx"):
+        raise ValueError("incompatible engine")
+
+def native_items(page,reason=None):
+    items=[]
+    for block in page["native"]:
+        text=cleanup(block["text"])[0] if block["kind"]=="text" else block["text"]
+        item=dict(block,text=text,source="native_fallback" if reason else "native",ocr=[])
+        if reason:
+            item["reason"]=reason
+        items.append(item)
+    return items
+
+def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min=200):
+    chosen,why=plan(page,route,degraded,text_chars_min)
+    result=dict(page=page["page"],upstream=route,route=chosen,why=why,
+                signals=page["signals"],image_fraction=page["image_fraction"],
+                removed=page["removed"],needs_ocr=chosen!="text_direct")
+    if planning:
+        return result
+    result.update(raw=page["raw"],ocr_blocks=[],excluded=[],issues=[],condition=None)
+    if degraded:
+        result["issues"].append("triage_degraded")
+    if chosen=="text_direct":
+        items=native_items(page)
+    else:
+        if receipt is not None:
+            validate(receipt)
+            result["condition"]={k:receipt[k] for k in sorted(FIELDS-{"text","degenerate"})}
+        failure=("missing_ocr" if receipt is None or not receipt["text"].strip() else
+                 "degenerate_ocr" if receipt["degenerate"] else None)
+        if "orientation_review" in page["signals"] and chosen!="ocr_full":
+            failure="orientation_review"
+        if failure:
+            items=native_items(page,failure)
+            result["issues"].append(failure)
+            if not items:
+                result["issues"].append("no_transcript")
+        elif chosen=="ocr_full":
+            items=[dict(kind="page",text=receipt["text"],source="ocr_page",refs=[],ocr=["o0"])]
+            result["ocr_blocks"]=[dict(id="o0",kind="page",text=receipt["text"])]
+        else:
+            items,result["ocr_blocks"],result["excluded"]=fuse(page["native"],receipt["text"])
+    result["items"]=items
+    result["review"]=bool(result["issues"] or result["excluded"] or
+                          any(x.get("reason") or x.get("conflicts") for x in items))
+    result["text"]="\n\n".join(t["text"] for t in items)
+    return result
+
+def run(pdf,data,planning=False):
+    import pymupdf as fitz
+    if (not isinstance(data,dict) or data.get("version")!=1
+        or set(data)-{"version","per_page_routes","ocr","degraded","text_chars_min"}
+        or type(data.get("degraded",False)) is not bool):
+        raise ValueError("unsupported envelope")
+    text_min=data.get("text_chars_min",200)
+    if type(text_min) is not int or text_min<=0:
+        raise ValueError("invalid threshold")
+    receipts=data.get("ocr",{})
+    with fitz.open(pdf) as doc:
+        ids={str(i+1) for i in range(len(doc))}
+        routes=data["per_page_routes"]
+        if (not ids or not isinstance(routes,dict) or not isinstance(receipts,dict)
+            or not routes or not set(routes)<=ids or not set(receipts)<=set(routes)):
+            raise ValueError("invalid or empty page selection")
+        for value in receipts.values():
+            validate(value)
+        pages=[process(extract(p),routes[str(p.number+1)],receipts.get(str(p.number+1)),
+                       data.get("degraded",False),planning,text_min) for p in doc if str(p.number+1) in routes]
+    return {"version":1,"pages":pages}
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("pdf",type=Path)
+    parser.add_argument("request",type=Path)
+    parser.add_argument("--plan",action="store_true")
+    parser.add_argument("--out",type=Path)
+    args=parser.parse_args()
+    with redirect_stdout(sys.stderr):
+        result=run(args.pdf,json.loads(args.request.read_text()),args.plan)
+    raw=json.dumps(result,ensure_ascii=False,indent=2)+"\n"
+    if not args.out:
+        sys.stdout.write(raw)
+    else:
+        args.out.mkdir(parents=True,exist_ok=False)
+        (args.out/("plan.json" if args.plan else "fusion.json")).write_text(raw)
+        if not args.plan:
+            (args.out/"transcript.md").write_text("\n\n".join(
+                f"<!-- page {p['page']} -->\n\n"+p["text"] for p in result["pages"])+"\n")
+    if not args.plan and any("no_transcript" in p["issues"] for p in result["pages"]):
+        return 2
+    return 0
+
+if __name__=="__main__":
+    raise SystemExit(main())

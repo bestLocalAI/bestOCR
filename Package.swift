@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .executable(name: "bestocr", targets: ["bestocr"]),
         .executable(name: "bestocr-mcp", targets: ["bestocr-mcp"]),
+        .executable(name: "bestocr-fuse", targets: ["bestocr-fuse"]),
         .library(name: "BestOCRKit", targets: ["BestOCRKit"]),
     ],
     dependencies: [
@@ -39,6 +40,7 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "bestocr-mcp", dependencies: ["BestOCRMCPCore"]),
+        .executableTarget(name: "bestocr-fuse", dependencies: ["BestOCRKit"]),
         .testTarget(name: "BestOCRKitTests", dependencies: ["BestOCRKit"]),
         .testTarget(name: "BestOCRMCPCoreTests", dependencies: ["BestOCRMCPCore"]),
     ]
