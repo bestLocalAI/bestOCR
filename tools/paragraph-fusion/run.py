@@ -75,7 +75,8 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
             items,result["ocr_blocks"],result["excluded"]=fuse(page["native"],receipt["text"])
     result["items"]=items
     result["review"]=bool(result["issues"] or result["excluded"] or
-                          any(x.get("reason") or x.get("conflicts") for x in items))
+                          any(x.get("reason") or x.get("conflicts") or x.get("order_repaired")
+                              for x in items))
     result["text"]="\n\n".join(t["text"] for t in items)
     return result
 

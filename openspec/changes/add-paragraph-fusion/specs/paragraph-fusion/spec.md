@@ -1,3 +1,7 @@
+## Purpose
+
+Combine native PDF words with locally recognized layout while retaining the evidence for every decision on the original page.
+
 ## ADDED Requirements
 
 ### Requirement: Route by original page identity
@@ -31,3 +35,35 @@ The opt-in VLM path SHALL use loopback only and preserve runtime and model ident
 
 - **WHEN** local recognition fails without a usable native layer
 - **THEN** incomplete output cannot be delivered as complete
+
+### Requirement: Column reading order
+
+The extractor SHALL use repeated geometric evidence for a gutter and keep a column-local formula, heading or table within its own column.
+
+#### Scenario: Staggered text and local structures
+
+- **WHEN** the baselines are offset or a fraction interrupts one column
+- **THEN** each side reads top to bottom, left before right, until a spanning object starts a new band
+
+### Requirement: Paragraph match evidence
+
+The worker SHALL require evidence in each constituent block of a match and preserve the original OCR block IDs when normalizing column order.
+
+#### Scenario: Reversed columns
+
+- **WHEN** a complete contiguous OCR region maps uniquely to both native columns and preserves order within each column
+- **THEN** align it in geometric order and flag the repaired items for review without renumbering the original OCR blocks
+
+#### Scenario: Wrong short paragraph
+
+- **WHEN** a short paragraph fails the similarity threshold next to an exact long paragraph
+- **THEN** the longer match cannot conceal the error and the unmatched native paragraph is retained for review
+
+### Requirement: Formula verification
+
+The worker SHALL verify case, operators, script attachment and fraction groups before transferring display or inline markup.
+
+#### Scenario: Different script scope
+
+- **WHEN** the native equation contains x₁₂ and OCR supplies x_12
+- **THEN** keep the native equation for review, accepting x_{12} only when the rest of the equation also matches

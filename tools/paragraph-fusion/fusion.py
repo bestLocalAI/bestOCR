@@ -5,6 +5,9 @@ from collections import Counter
 from difflib import SequenceMatcher
 from functools import lru_cache
 from html.parser import HTMLParser
+from itertools import groupby
+
+from math_validation import math_plain, printed_scripts, verified_math
 
 TOKEN = re.compile(r"[\u3400-\u9fff\u3040-\u30ff]|[^\W_\u3400-\u9fff\u3040-\u30ff]+|[^\s]")
 INLINE = re.compile(r"(?<!\\)\$([^$\n]+)\$|\\\((.+?)\\\)")
@@ -147,37 +150,152 @@ def parse(text):
             emit("text",start,i)
     return blocks
 
-def math_plain(s):
-    # Match a complete command before removing whitespace. For example,
-    # the control sequence \timesb is not the product \times b.
-    s = re.sub(r"\\times(?![A-Za-z])", "×", s)
-    s = re.sub(r"\\leq(?![A-Za-z])", "≤", s)
-    return re.sub(r"\s", "", s)
-
 def compatible(n,o):
     if not o["valid"] or n["kind"]!=o["kind"]:
         return False
     raw=o["text"].strip()
     if n["kind"]=="math":
-        inner=raw[2:-2]
-        return (bool(inner.strip()) and inner.count("{")==inner.count("}")
-                and math_plain(n.get("fingerprint",n["text"]))==math_plain(inner))
+        return verified_math(n.get("fingerprint",n["text"]),raw[2:-2])
     rows=table_rows(raw)
     normal=lambda rows:[[" ".join(v.split()) for v in row] for row in rows]
     return bool(rows) and normal(rows)==normal([l.split("|") for l in n["text"].splitlines()])
 
-def unmark(s):
-    return INLINE.sub(lambda m:m[1] or m[2],s)
+def inline_text(match, native):
+    # Match a compact form such as x_i only if it occurs in the text layer.
+    # This is a candidate for alignment. Projection checks the exact span again.
+    body = match[1] or match[2]
+    if native and body not in native:
+        compact = math_plain(body)
+        if compact:
+            if compact in native:
+                return compact
+            printed = printed_scripts(compact)
+            if printed in native:
+                return printed
+    return body
+
+def unmark(s, native=""):
+    return INLINE.sub(lambda m: inline_text(m, native), s)
+
+
+def signature(t):
+    """Content key shared by repetition checks and column anchors."""
+    ocr = "valid" in t
+    if ocr and not t["valid"]:
+        return "invalid", t["id"]
+    if t["kind"] == "math":
+        body = t["text"].strip()[2:-2] if ocr else t.get("fingerprint", t["text"])
+        return "math", math_plain(body) or ("unsupported", ocr, body)
+    if t["kind"] == "table":
+        rows = (table_rows(t["text"].strip()) if ocr else
+                [line.split("|") for line in t["text"].splitlines()])
+        return "table", tuple(tuple(" ".join(cell.split()) for cell in row) for row in rows)
+    return "text", key(" ".join((unmark(t["text"]) if ocr else t["text"]).split()))
+
+
+def exact_anchor(native, ocr):
+    """A normalized signature proposes a match. Moving it requires stronger evidence."""
+    if native["kind"] != "text":
+        return compatible(native, ocr)
+    if len(tokens(native["text"])) > 400:
+        return False
+    result = project([native], [ocr])
+    return result is not None and not result[1]  # No word conflicts, even after case folding.
+
+
+def column_order(a, b, counts):
+    """Reorder only a complete, uniquely witnessed two-column band.
+
+    OCR may read the right column first or interleave the two. Require each
+    column's internal order to be intact and no intervening foreign blocks.
+    The audit array and the physical line numbers always stay in OCR order.
+    """
+    ordered = b.copy()
+    positions = {signature(t): j for j, t in enumerate(b)}
+    for in_columns, group in groupby(a, lambda t: "column" in t):
+        if not in_columns:
+            continue
+        band = list(group)
+        sides = [t["column"] for t in band]
+        if set(sides) != {0, 1} or sides != sorted(sides):
+            continue
+        keys = [signature(t) for t in band]
+        if any(counts[0][k] != 1 or counts[1][k] != 1 for k in keys):
+            continue
+        indices = [positions[k] for k in keys]
+        first, last = min(indices), max(indices)
+        split = sides.index(1)
+        if (last - first + 1 != len(band) or indices == sorted(indices)
+                or indices[:split] != sorted(indices[:split])
+                or indices[split:] != sorted(indices[split:])):
+            continue
+        if not all(exact_anchor(t, b[j]) for t, j in zip(band, indices)):
+            continue
+        ordered[first:last+1] = [dict(b[j], order_repaired=True) for j in indices]
+    return ordered
+
+
+def span_score(x, y, left, right, blocks):
+    """Check each component, so a long match cannot subsidize a short mismatch."""
+    if not x or len(x) != len(y) or len(x) > 400:
+        return 0
+    # A common boundary is two independent matches. Let the path split here
+    # so a bad projection on one side cannot invalidate its neighbour.
+    if set(left[:-1]).intersection(right[:-1]):
+        return 0
+    for k, cut in enumerate(left[:-1]):
+        before, after = blocks[k:k+2]
+        if before.get("heading") or after.get("heading"):
+            return 0
+        if before.get("column") == after.get("column"):
+            continue
+        # A sentence may continue across a gutter, never across a spanning block.
+        if (before.get("column") != 0 or after.get("column") != 1
+                or re.search(r"""[.!?。！？:：][”’"」』]?$""", before["text"])
+                or not re.match(r"[a-z\u3400-\u9fff\u3040-\u30ff]", after["text"])
+                or x[cut-1:cut+1] != y[cut-1:cut+1]):
+            return 0
+    if x == y:
+        return 1.0
+    matches = [l == r for l, r in zip(x, y)]
+    for ends in (left, right):
+        start = 0
+        for end in ends:
+            if sum(matches[start:end]) < MIN_SCORE * (end - start):
+                return 0
+            start = end
+    return sum(matches) / len(matches)
+
 
 def align(a,b):
     """Global monotone shortest path. Skip edges cover omissions on either side."""
     m,n=len(a),len(b)
     if max(m,n)>100 or sum(len(x["text"]) for x in a+b)>50000:
         return [(i,0,1,0,0) for i in range(m)]+[(m,j,0,1,0) for j in range(n)]
+    native_text = "\n".join(t["text"] for t in a)
     @lru_cache(None)
-    def words(side,i,k):
-        seq=a if side==0 else b
-        return tuple(key(t) for x in seq[i:i+k] for t in tokens(unmark(x["text"])))
+    def words(side,i):
+        text = unmark(b[i]["text"], native_text) if side else a[i]["text"]
+        return tuple(key(t) for t in tokens(text))
+
+    # When a block has a unique exact counterpart, do not let a near-duplicate
+    # claim it as a substitution merely because OCR read the columns backwards.
+    def unique(seq):
+        keys = list(map(signature, seq))
+        counts = Counter(keys)
+        return {k: i for i, k in enumerate(keys) if counts[k] == 1}
+    native, ocr = unique(a), unique(b)
+    anchors = {i: ocr[k] for k, i in native.items() if k in ocr}
+    reverse = {j: i for i, j in anchors.items()}
+
+    @lru_cache(None)
+    def span(side, start, size):
+        values, ends = [], []
+        for index in range(start, start + size):
+            values.extend(words(side, index))
+            ends.append(len(values))
+        return tuple(values), ends
+
     costs={(0,0):0}
     back={}
     for i in range(m+1):
@@ -201,19 +319,17 @@ def align(a,b):
             for u in range(1,min(LIMIT,m-i)+1):
                 if a[i+u-1]["kind"]!="text":
                     break
-                x=words(0,i,u)
+                x,left=span(0,i,u)
                 for v in range(1,min(LIMIT,n-j)+1):
                     if b[j+v-1]["kind"]!="text":
                         break
-                    y=words(1,j,v)
-                    if not min(len(x),len(y)) or max(len(x),len(y))>400:
+                    y,right=span(1,j,v)
+                    if len(x) != len(y):
                         continue
-                    # Only exact-size projection permits transferring paragraph breaks.
-                    if len(x)!=len(y):
+                    if (any(k in anchors and not j <= anchors[k] < j+v for k in range(i,i+u))
+                            or any(k in reverse and not i <= reverse[k] < i+u for k in range(j,j+v))):
                         continue
-                    # The projector permits substitutions only. Compare positions
-                    # in O(tokens) here and check shifts once on the chosen path.
-                    sim = 1.0 if x == y else sum(l == r for l, r in zip(x, y)) / len(x)
+                    sim = span_score(x, y, left, right, a[i:i+u])
                     if sim>=MIN_SCORE:
                         edge(u,v,(1-sim)*(u+v)+.09*(u+v-2),sim)
     path=[]
@@ -231,7 +347,7 @@ def project(a,b):
         separator = "" if re.match(r"[\u3400-\u9fff]{2}",native[-1:]+following[:1]) else " "
         native += separator + following
     nt=list(TOKEN.finditer(native))
-    ot=[t for x in b for t in tokens(unmark(x["text"]))]
+    ot=[t for x in b for t in tokens(unmark(x["text"], native))]
     if len(nt)!=len(ot) or not nt:
         return None
     x=[key(t.group()) for t in nt]
@@ -258,18 +374,26 @@ def project(a,b):
         if "$" in INLINE.sub("",s) or r"\(" in INLINE.sub("",s) or r"\)" in INLINE.sub("",s):
             return None
         for match in INLINE.finditer(s):
-            start=cursor+len(tokens(unmark(s[:match.start()])))
-            end=start+len(tokens(match[1] or match[2]))
+            start=cursor+len(tokens(unmark(s[:match.start()], native)))
+            end=start+len(tokens(inline_text(match, native)))
             if not start or end>=len(nt) or start>=end or x[start-1:end+1]!=y[start-1:end+1]:
                 return None
             lo,hi=nt[start].start(),nt[end-1].end()
-            if math_plain(native[lo:hi])!=math_plain(match[1] or match[2]):
+            if not verified_math(native[lo:hi], match[1] or match[2]):
                 return None
             replacements.append((lo,hi,match.group()))
-        cursor+=len(tokens(unmark(s)))
+        cursor+=len(tokens(unmark(s, native)))
+    projection = None
+    if any("fingerprint" in t for t in a):
+        # Never emit inferred script markers as ordinary prose. Every marker
+        # must lie inside a verified OCR formula, otherwise use the original PDF.
+        if any(not any(lo <= marker.start() < hi for lo, hi, _ in replacements)
+               for marker in re.finditer(r"[_^]", native)):
+            return None
+        projection = native
     for lo,hi,val in sorted(cuts+replacements,reverse=True):
         native=native[:lo]+val+native[hi:]
-    return native,edits,replacements,cuts
+    return native,edits,replacements,cuts,projection
 
 def fuse(blocks,ocr):
     # Bound expensive parsing and witness searches before processing huge pages.
@@ -281,22 +405,13 @@ def fuse(blocks,ocr):
         rejected = [dict(id="o0", kind="page", text=ocr, valid=False,
                          lines=[1, len(ocr.splitlines())])] if ocr else []
         return items, rejected, [dict(id=t["id"], reason="alignment_budget") for t in rejected]
-    b=parse(ocr)
+    raw=parse(ocr)
     a=[]
     for t in blocks:
-        text,joins=cleanup(t["text"],ocr) if t["kind"]=="text" else (t["text"],[])
+        text,joins=cleanup(t.get("fingerprint",t["text"]),ocr) if t["kind"]=="text" else (t["text"],[])
         a.append(dict(t,text=text,joins=joins))
-    def signature(t):
-        # Compare content on both sides, not the OCR delimiters or table markup.
-        if t["kind"] == "math":
-            body = t["text"].strip()[2:-2] if "valid" in t else t.get("fingerprint", t["text"])
-            return "math", math_plain(body)
-        if t["kind"] == "table":
-            rows = (table_rows(t["text"].strip()) if "valid" in t else
-                    [line.split("|") for line in t["text"].splitlines()])
-            return "table", tuple(tuple(" ".join(cell.split()) for cell in row) for row in rows)
-        return t["kind"],key(" ".join(t["text"].split()))
-    counts=[Counter(map(signature,seq)) for seq in (a,b)]
+    counts=[Counter(map(signature,seq)) for seq in (a,raw)]
+    b = column_order(a, raw, counts) if len(raw) <= 100 else raw
     def ambiguous(t):
         sig=signature(t)
         return max(c[sig] for c in counts)>1 and counts[0][sig]!=counts[1][sig]
@@ -332,10 +447,14 @@ def fuse(blocks,ocr):
         item=dict(kind=a[i]["kind"],refs=[r for t in left for r in t["refs"]],
                   ocr=[t["id"] for t in right],score=round(score,4),
                   joins=[change for t in left for change in t["joins"]])
+        if any(t.get("order_repaired") for t in right):
+            item["order_repaired"] = True
         if a[i]["kind"]=="text":
-            text,edits,inline,cuts=result
+            text,edits,inline,cuts,projection=result
             item.update(text=text,source="native_words_ocr_layout",conflicts=edits,inline=inline,cuts=cuts)
+            if projection is not None:
+                item["projection"] = projection
         else:
             item.update(text=b[j]["text"],source="ocr_structure")
         out.append(item)
-    return out,b,excluded
+    return out,raw,excluded

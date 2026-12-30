@@ -1,6 +1,9 @@
-- [x] Implement paragraph fusion and source accounting.
-- [x] Add synthetic PDF and independent transcription expectations.
-- [x] Exercise the local Tesseract and Poppler controls.
-- [x] Add Swift bridge, CLI, skill routing and oMLX evaluation driver.
-- [x] Run Swift bridge tests and CLI smoke test on macOS.
-- [ ] Compare actual GLM-OCR and OvisOCR2 results on a local oMLX installation.
+- [x] 實作 Preserve source coverage，以段落配對，逐一記錄原生與 OCR 來源。
+- [x] 以八頁合成 PDF 與獨立真值測試 Route by original page identity，核對原始頁碼與直出頁。
+- [x] 實跑 Tesseract 與 Poppler，輸出分組編輯率和複核頁碼。
+- [x] 完成 Local recognition 的 Swift 橋接、命令列入口與本機 oMLX 評測工具。
+- [x] 在 macOS 執行 Swift 橋接測試與八頁 CLI 煙霧測試。
+- [ ] 以可使用 Metal 的本機 oMLX 環境比較 GLM-OCR 與 OvisOCR2 的實際辨識結果。
+- [x] 以錯開的雙欄和欄內結構測試 Column reading order，驗證各欄連續且跨欄區段不互換。
+- [x] 實作 Paragraph match evidence，測試反向欄序、跨欄續句、短段落衝突與來源完整性。
+- [x] 以行內及展示式測試 Formula verification，核對分數、控制字與上下標的作用範圍。
