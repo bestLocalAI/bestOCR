@@ -74,6 +74,18 @@ claude plugin marketplace add bestLocalAI/bestOCR
 claude plugin install bestocr@bestocr
 ```
 
+**Page routing and privacy.** `/bestocr:ocr` reports the selected suspect
+page numbers before rendering. Reading a page image with a cloud-backed
+agent sends the entire page to its provider, even with no `cloud.*` OCR
+engine. Only explicitly approved pages may take that path. The skill uses
+a pinned local engine for other suspect pages, or reports them unfinished.
+This is a workflow rule, not an enforced confidentiality boundary.
+
+The optional per-page `signals` in `triage` explain short usable text,
+possible partial scans, equations and aligned columns. These heuristics
+can miss complex layouts. Inspect the result before relying on reading
+order, subscripts or table alignment.
+
 MCP tools: `triage` (per-page "does this need OCR?" measurement + route
 recommendation), `ocr` (sync, or `async: true` → `job_id`), `pipeline` (input →
 deliverable file), `consensus`, `recommend`, `list_engines`, `list_models`,

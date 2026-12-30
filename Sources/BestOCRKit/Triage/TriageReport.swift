@@ -17,13 +17,24 @@ public struct TriageReport: Codable, Sendable, Equatable {
         public let fragmentRatio: Double
         public let suspect: Bool
 
+        /// Additional layout evidence only. Absent for legacy and ordinary pages.
+        public let signals: [Signal]?
+
+        public enum Signal: String, Codable, Sendable {
+            case sparseText = "sparse_text"
+            case possibleScan = "possible_scan"
+            case equation
+            case alignedColumns = "aligned_columns"
+        }
+
         public init(page: Int, textChars: Int, hasTextLayer: Bool,
-                    fragmentRatio: Double, suspect: Bool) {
+                    fragmentRatio: Double, suspect: Bool, signals: [Signal]? = nil) {
             self.page = page
             self.textChars = textChars
             self.hasTextLayer = hasTextLayer
             self.fragmentRatio = fragmentRatio
             self.suspect = suspect
+            self.signals = signals
         }
 
         enum CodingKeys: String, CodingKey {
@@ -31,7 +42,7 @@ public struct TriageReport: Codable, Sendable, Equatable {
             case textChars = "text_chars"
             case hasTextLayer = "has_text_layer"
             case fragmentRatio = "fragment_ratio"
-            case suspect
+            case suspect, signals
         }
     }
 

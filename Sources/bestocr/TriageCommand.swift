@@ -46,11 +46,12 @@ struct Triage: AsyncParsableCommand {
 
         print("route: \(report.route.rawValue)")
         for page in report.pages {
+            let signals = page.signals.map { " signals=" + $0.map(\.rawValue).joined(separator: ",") } ?? ""
             let mark = page.suspect ? " ⚠ suspect" : ""
             print(String(format: "  page %d: text_chars=%d has_text_layer=%@ fragment_ratio=%.2f%@",
                          page.page, page.textChars,
                          page.hasTextLayer ? "true" : "false",
-                         page.fragmentRatio, mark))
+                         page.fragmentRatio, mark + signals))
         }
         if !report.suspectPages.isEmpty {
             print("suspect_pages: \(report.suspectPages.map(String.init).joined(separator: ", "))")
