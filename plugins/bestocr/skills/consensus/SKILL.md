@@ -79,11 +79,11 @@ description: 多引擎共識 OCR——同一份文件逐一跑多個本機引擎
   （分不出「申→甲」與「甲→申」哪個方向更常錯）。
 - 資源上限：每頁最多 2000 個 item、單行最長 4000 字元，超限截斷（防退化輸出
   造成 CPU/OOM）；只跑本機引擎，顯式指定 cloud／需網路引擎會被拒絕。
-- 表格支援限 markdown pipe 語法（`| a | b |`）：escaped pipe（`\|`）與無首尾
-  `|` 的表格不支援；**HTML 表格（`<table>`/`<td>`）整段不拆 cell** ——
-  document-assembly 引擎（doc.*）刻意輸出原生 HTML 表格（pipe 轉換有損
-  colspan/rowspan），所以正是最會產表格的引擎類別，cell split 保證不會發生，
-  該頁以 prose_line 參與對齊（#40 追蹤）；math 偵測限 `$`/`$$`/`\(`/`\[`/常見
+- 支援 Markdown 直線分隔列（`| a | b |`）和規則 HTML 表格（`<table>`、
+  `<tr>`、`<th>`、`<td>`）逐格比對。HTML 儲存格保留文字和空格位置，
+  移除行內標籤。巢狀表格、合併儲存格、各列欄數不一致、標記不完整或
+  超過 1 MiB 的 HTML 表格保留原文，按既有逐行規則處理。Markdown 不支援
+  跳脫直線（`\|`）和無首尾 `|` 的表格。math 偵測限 `$`/`$$`/`\(`/`\[`/常見
   數學 environment——bare LaTeX 指令與 Unicode 方程不會被分類為 math（仍以
   一般行參與共識）。
 - 報告 JSON `schema_version: 2` 起 `responses`／consensus 文字為各引擎**原始

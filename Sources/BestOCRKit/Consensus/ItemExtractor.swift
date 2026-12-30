@@ -13,13 +13,51 @@ public struct ExtractedItem: Sendable {
     }
 }
 
-/// Page markdown → typed items (#11). Line-primary; markdown table rows are
+/// Page markdown → typed items (#11). Line-primary; pipe rows and simple HTML tables are
 /// split into per-cell items (the motivating failure class — table digits —
 /// lives at cell granularity, per issue Clarity resolution).
 public enum ItemExtractor {
 
     public static func extract(page: Int, text: String) -> [ExtractedItem] {
         var items: [ExtractedItem] = []
+        var plain = text.startIndex
+        var cursor = plain
+        var start = plain
+        var depth = 0
+        // Match whole tables before line splitting or truncation. Keep the
+        // original Markdown between them, including both ends of a shared line.
+        let boundary = /(?i)<table(?=[\s>])|<\/table\s*>/
+        while items.count < ConsensusAlignment.maxItemsPerPage,
+              let tag = text[cursor...].firstMatch(of: boundary) {
+            cursor = tag.range.upperBound
+            if !tag.output.hasPrefix("</") {
+                if depth == 0 { start = tag.range.lowerBound }
+                depth += 1
+                continue
+            }
+            guard depth > 0 else { continue }
+            depth -= 1
+            guard depth == 0, let cells = HTMLTable.cells(in: text[start..<cursor]) else { continue }
+            appendLines(String(text[plain..<start]), to: &items)
+            appendCells(cells, to: &items)
+            plain = cursor
+        }
+        if items.count < ConsensusAlignment.maxItemsPerPage {
+            appendLines(String(text[plain...]), to: &items)
+        }
+        return items
+    }
+
+    private static func appendCells(_ cells: [String], to items: inout [ExtractedItem]) {
+        // Even an empty cell occupies a slot (#13 F13). Bound each item
+        // independently so a wide table cannot exceed the page budget.
+        for cell in cells.prefix(ConsensusAlignment.maxItemsPerPage - items.count) {
+            let text = String(cell.prefix(ConsensusAlignment.maxLineLength))
+            items.append(ExtractedItem(kind: .tableCell, text: text, normalized: normalize(text)))
+        }
+    }
+
+    private static func appendLines(_ text: String, to items: inout [ExtractedItem]) {
         for rawLine in text.components(separatedBy: .newlines) {
             // Resource caps (#13 F9): alignment is LCS×Levenshtein — loop
             // garbage (thousands of lines, multi-KB lines) must be bounded.
@@ -35,23 +73,13 @@ public enum ItemExtractor {
             if isTableRow(line) {
                 let cells = tableCells(line)
                 if isSeparatorRow(cells) { continue }
-                // Empty cells stay as placeholder items (#13 F13): dropping
-                // them shifts every later column and misaligns cells across
-                // engines. An empty cell is a positional fact.
-                for cell in cells {
-                    // The cap is per ITEM, not per line — one wide table row
-                    // must not blow past it (#13 verify).
-                    if items.count >= ConsensusAlignment.maxItemsPerPage { break }
-                    items.append(ExtractedItem(kind: .tableCell, text: cell,
-                                               normalized: normalize(cell)))
-                }
+                appendCells(cells, to: &items)
                 continue
             }
 
             let kind: ItemKind = isMathLine(line) ? .math : .proseLine
             items.append(ExtractedItem(kind: kind, text: line, normalized: normalize(line)))
         }
-        return items
     }
 
     /// Matching-only normalization: collapse whitespace runs (incl. full-width
@@ -65,14 +93,6 @@ public enum ItemExtractor {
 
     // MARK: - Internals
 
-    /// KNOWN, TRACKED gap (#40): this recognizes markdown PIPE rows only.
-    /// Document-assembly engines (doc.*) deliberately emit tables as native
-    /// HTML (DocumentAdapterScripts — a lossy pipe conversion would drop
-    /// colspan/rowspan), so for exactly the engine class that CAN produce
-    /// real tables, cell split is guaranteed never to engage; those pages
-    /// extract as prose_line. The two decisions are individually correct and
-    /// mutually exclusive — resolving that interface is #40's scope, not a
-    /// quick predicate tweak here.
     private static func isTableRow(_ line: String) -> Bool {
         line.hasPrefix("|") && line.hasSuffix("|") && line.count >= 2
     }
@@ -357,7 +377,7 @@ public enum ConsensusAlignment {
     /// Treating kind as content identity fragments every math line into
     /// per-engine solo items that can never be adjudicated (verify #11
     /// finding 1). Math and prose renderings are alignable; table cells stay
-    /// structural (pipe syntax, not a rendering choice).
+    /// structural in either pipe or HTML rendering.
     static func kindCompatible(_ a: ItemKind, _ b: ItemKind) -> Bool {
         if a == b { return true }
         return Set([a, b]) == Set([ItemKind.math, .proseLine])
