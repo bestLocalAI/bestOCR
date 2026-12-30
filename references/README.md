@@ -42,8 +42,14 @@ head -1 "$(command -v marker_single)"        # → the venv that owns the CLI
 ls -d <venv>/lib/*/site-packages/<pkg>-*.dist-info   # → its real version
 ```
 
-That distinction is not academic: `doc.marker`'s adapter deliberately passes no
-`--mode`, because the installed marker 2.0's `config/parser.py` shows the default
-is **device-dependent** (`fast`, i.e. CPU layout detectors, on CPU/MPS) — which
-is what keeps layout out of llama.cpp's grammar path. That was read from the
-installed venv, not from this clone.
+Keep the local install unpinned (`uv tool install marker-pdf`). Reserve version
+pins for frozen measurement instruments such as measureOCR. The adapter runs
+the first `marker_single` on PATH and records the version it can discover
+from that executable in `condition.tool_version`.
+
+The default leaves `--mode` unset. In marker-pdf 2.2.1, `config/parser.py`
+accepts `accurate`, `balanced` and `fast` among other choices, and
+`converters/pdf.py` resolves the default to `fast` on CPU/MPS. Set
+`BESTOCR_MARKER_MODE` to choose explicitly. The adapter records its CLI
+setting in `condition.marker_mode` and keeps `device-default` distinct from
+any explicit setting. Recheck the installed parser and renderer on upgrade.

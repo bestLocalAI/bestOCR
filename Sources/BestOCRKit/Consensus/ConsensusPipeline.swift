@@ -448,7 +448,8 @@ public enum ConsensusPipeline {
                 let store = (try? EvidenceStore.load(from: EvidenceStore.defaultURL()))
                     ?? EvidenceStore(rows: [])
                 adjudicator = PriorWeightedAdjudicator.fromEvidence(
-                    store, engineIDs: results.keys.sorted())
+                    store, engineIDs: results.keys.sorted(),
+                    markerMode: results["doc.marker"]?.condition.markerMode)
             }
             // #38 co-answer gate — BEFORE any estimator: competence computed
             // from near-zero co-answers measures segmentation mismatch, not

@@ -53,13 +53,15 @@ public struct PriorWeightedAdjudicator: ConsensusAdjudicator {
     ///    unversioned rows still count — #16's `Estimand.canonical`);
     /// 2. tier is **T2** — our own measurement, never a vendor claim;
     /// 3. the row is **not** consensus-derived (acyclicity, spec §10);
-    /// 4. the row's `condition.model` identifies one of the given engines.
+    /// 4. the row's `condition.model` identifies one of the given engines;
+    /// 5. marker evidence matches the mode reported by the participating engine.
     ///
     /// Multiple qualifying rows for one engine are averaged — a mean of
     /// same-estimand, same-tier rows, which is the one arithmetic
     /// `evidence/schema.md` hard rule 2 permits without a new formula name.
     public static func fromEvidence(_ store: EvidenceStore,
-                                    engineIDs: [String]) -> PriorWeightedAdjudicator {
+                                    engineIDs: [String],
+                                    markerMode: String? = nil) -> PriorWeightedAdjudicator {
         let target = Estimand.canonical("quality.word_recall")
         var buckets: [String: [Double]] = [:]
 
@@ -70,6 +72,9 @@ public struct PriorWeightedAdjudicator: ConsensusAdjudicator {
             guard row.condition.model != Self.consensusMarker,
                   row.condition.platform != Self.consensusMarker else { continue }
             guard let engine = matchEngine(model: row.condition.model, in: engineIDs) else { continue }
+            if engine == "doc.marker" {
+                guard let markerMode, row.condition.markerMode == markerMode else { continue }
+            }
             buckets[engine, default: []].append(row.value)
         }
 

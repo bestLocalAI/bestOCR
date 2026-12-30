@@ -59,16 +59,20 @@ public struct ConditionTuple: Sendable, Codable {
     /// are indistinguishable. Optional and additive, so every committed row
     /// keeps decoding (same precedent as `OCRResult.document`, #16).
     public let toolVersion: String?
+    /// The marker CLI setting (#81). "device-default" records an omitted
+    /// --mode. Absence means either another tool or a legacy, unknown setting.
+    public let markerMode: String?
 
     enum CodingKeys: String, CodingKey {
         case model, quant, dpi, platform, hardware, instrument
         case docType = "doc_type"
         case toolVersion = "tool_version"
+        case markerMode = "marker_mode"
     }
 
     public init(model: String, quant: String, dpi: Double?, docType: String,
                 platform: String, hardware: String, instrument: String,
-                toolVersion: String? = nil) {
+                toolVersion: String? = nil, markerMode: String? = nil) {
         self.model = model
         self.quant = quant
         self.dpi = dpi
@@ -77,6 +81,7 @@ public struct ConditionTuple: Sendable, Codable {
         self.hardware = hardware
         self.instrument = instrument
         self.toolVersion = toolVersion
+        self.markerMode = markerMode
     }
 }
 

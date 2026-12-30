@@ -64,7 +64,7 @@ labels, never average them, never pick one silently.
 
 ## 3. Condition tuple
 
-`(model, quant, dpi, doc_type, platform, hardware, instrument_commit[, tool_version])` —
+`(model, quant, dpi, doc_type, platform, hardware, instrument_commit[, tool_version][, marker_mode])` —
 every row records the full tuple. A comparison is valid only within matching
 tuples (or across a factor the design deliberately varies).
 
@@ -76,6 +76,15 @@ Rows written before the field exists simply lack the key; absence decodes as
 ranking rule.** Ranking granularity stays per-model-key (as it already is across
 `dpi` and `quant`); whether differing tool versions should partition a ranking is
 a separate estimand-semantics decision that this field enables but does not make.
+
+`marker_mode` (#81) records the mode passed to `marker_single` for `doc.marker`
+and for ensembles containing it. `device-default` means no flag was passed.
+Keep explicit modes separate from each other and from that default. For
+cross-device comparisons, specify the mode explicitly because the default
+may resolve differently. Recommendation selects matching settings before
+choosing the estimand and tier. Consensus priors use the participating
+engine's reported setting. Other engines and legacy records omit the key.
+An unknown mode cannot supply a ranking or prior for marker.
 
 `EngineVersion.interpreter` (#37) is **host-local provenance and is NOT a row
 field**: it is an absolute local path (typically carrying the OS username) and

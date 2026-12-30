@@ -77,7 +77,8 @@ public struct RunLogEntry: Codable, Sendable {
             platform: "consensus",
             hardware: member?.condition.hardware ?? "unknown",
             instrument: BestOCRVersion.string,
-            toolVersion: Self.mergedToolVersion(ids: ids, results: results))
+            toolVersion: Self.mergedToolVersion(ids: ids, results: results),
+            markerMode: results["doc.marker"]?.condition.markerMode)
 
         var byPage: [Int: (seconds: Double, thermal: String, degenerate: Bool)] = [:]
         for id in ids {

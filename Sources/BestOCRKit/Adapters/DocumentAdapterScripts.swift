@@ -29,16 +29,14 @@ enum DocumentAdapterScripts {
 
     static let marker = #"""
 #!/usr/bin/env python3
-"""bestOCR assemble adapter for marker 2.0 (OCR protocol v1).
+"""bestOCR assemble adapter for marker (OCR protocol v1).
 
 Drives the `marker_single` CLI — deliberately NOT `import marker`, because
 marker lives in its own uv-tool venv that the host's python cannot import.
 
-Mode: marker's own device default is used (no `--mode` flag). On Apple Silicon
-that is `fast`, which uses CPU layout detectors instead of the VLM layout model,
-keeping layout OUT of llama.cpp's json_schema -> GBNF path — the path that
-degraded marker's reading order in bestOCR issue #15's `--mode balanced` runs.
-Set BESTOCR_MARKER_MODE to force `balanced` or `fast` explicitly.
+By default omit --mode so the installed CLI chooses. BESTOCR_MARKER_MODE
+passes a mode explicitly (e.g. accurate, balanced or fast on 2.2.1).
+Record the actual CLI setting, never infer the backend from the device.
 """
 import argparse
 import glob
@@ -107,7 +105,7 @@ def marker_version(cli: str) -> str:
         venv = os.path.dirname(os.path.dirname(interpreter))
         for path in glob.glob(os.path.join(venv, "lib", "*", "site-packages",
                                            "marker_pdf-*.dist-info")):
-            return os.path.basename(path).split("-")[1].replace(".dist-info", "")
+            return os.path.basename(path).split("-", 1)[1].removesuffix(".dist-info")
     except Exception:  # noqa: BLE001 — a missing version must not fail a probe
         pass
     return "unknown"
@@ -214,11 +212,10 @@ def leaf_blocks(node, page_bbox, out) -> None:
                     "bbox": normalized_bbox(node.get("bbox"), page_bbox)})
 
 
-def convert(image: str) -> dict:
+def convert(cli: str, image: str, mode: str) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        command = ["marker_single", image, "--output_format", "json",
+        command = [cli, image, "--output_format", "json",
                    "--output_dir", tmp]
-        mode = os.environ.get("BESTOCR_MARKER_MODE", "").strip()
         if mode:
             command += ["--mode", mode]
         proc = subprocess.run(command, capture_output=True, text=True)
@@ -234,9 +231,13 @@ def convert(image: str) -> dict:
 
 
 def assemble(images: list) -> None:
+    cli = shutil.which("marker_single")
+    if not cli:
+        raise FileNotFoundError("marker_single not on PATH")
+    mode = os.environ.get("BESTOCR_MARKER_MODE", "").strip()
     blocks = []
     for offset, image in enumerate(images, start=1):
-        document = convert(image)
+        document = convert(cli, image, mode)
         for page_node in document.get("children") or []:
             page_bbox = page_node.get("bbox") or [0, 0, 0, 0]
             page_blocks = []
@@ -254,11 +255,11 @@ def assemble(images: list) -> None:
 
     # No `seconds`: marker_single reloads its models on every invocation, so
     # there is no warm per-page time to report. The host measures the call.
-    cli = shutil.which("marker_single")
-    version = marker_version(cli) if cli else None
+    version = marker_version(cli)
     if version == "unknown":
         version = None
     print(json.dumps({"protocol": 1, "load_seconds": None, "version": version,
+                      "marker_mode": mode or "device-default",
                       "pages": pages, "blocks": blocks}))
 
 
@@ -292,8 +293,8 @@ if __name__ == "__main__":
 
 PP-DocLayoutV2 layout detection -> crop -> VL recognition -> assemble. The
 layout stage is a DETECTION model, not a grammar-constrained VLM call, which is
-why this pipeline gets reading order right on Apple Silicon where marker's
-balanced-mode VLM layout does not (bestOCR #15).
+why this pipeline avoided the layout failure seen in marker 2.0's balanced
+mode in bestOCR #15.
 
 The pipeline object is built ONCE and each page timed after it, so the reported
 per-page seconds are warm — matching `speed.ms_per_page@v1`. Load time is
@@ -361,9 +362,8 @@ def pipeline_class():
 
 def probe() -> None:
     try:
-        import paddleocr
         name, _ = pipeline_class()
-        version = getattr(paddleocr, "__version__", "unknown")
+        version = paddle_version() or "unknown"
         print(json.dumps({"protocol": 1, "ok": True, "tool": "paddleocr-pipeline",
                           "version": f"{version} ({name})",
                           "interpreter": sys.executable}))

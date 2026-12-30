@@ -100,12 +100,14 @@ public struct DocumentPipelineEngine: OCREngine {
         /// The tool's own version, reported by the process that did the work
         /// (#28). Optional for old adapters.
         let version: String?
+        let markerMode: String?
         let pages: [Page]
         let blocks: [Block]
 
         enum CodingKeys: String, CodingKey {
             case `protocol`, pages, blocks, version
             case loadSeconds = "load_seconds"
+            case markerMode = "marker_mode"
         }
     }
 
@@ -201,6 +203,7 @@ public struct DocumentPipelineEngine: OCREngine {
         var pages: [PageResult] = []
         var blocks: [DocumentBlock] = []
         var toolVersion: String?
+        var markerMode: String?
         for page in request.pages {
             let t0 = ProcessInfo.processInfo.systemUptime
             let reply = try assemble(python: python, script: script,
@@ -208,6 +211,15 @@ public struct DocumentPipelineEngine: OCREngine {
                                      languages: request.languages)
             let seconds = ProcessInfo.processInfo.systemUptime - t0
             if toolVersion == nil { toolVersion = reply.version }
+            if tool == "marker" {
+                // A run has one condition. Do not label all pages with the
+                // first page's mode if later replies disagree or omit it.
+                guard pages.isEmpty || markerMode == reply.markerMode else {
+                    throw OCREngineError(engine: id,
+                                         message: "marker mode changed on page \(page.pageNumber)")
+                }
+                markerMode = reply.markerMode
+            }
             guard reply.pages.count == 1 else {
                 throw OCREngineError(engine: id,
                                      message: "page \(page.pageNumber): adapter returned \(reply.pages.count) page records for one image")
@@ -225,17 +237,17 @@ public struct DocumentPipelineEngine: OCREngine {
         // No separable load time: this tool reloads per invocation, and that
         // cost is already inside each page's measured seconds.
         return try finish(pages: pages, blocks: blocks, loadSeconds: nil,
-                          toolVersion: toolVersion, request: request)
+                          toolVersion: toolVersion, markerMode: markerMode, request: request)
     }
 
     func finish(pages: [PageResult], blocks: [DocumentBlock],
-                loadSeconds: Double?, toolVersion: String?,
+                loadSeconds: Double?, toolVersion: String?, markerMode: String? = nil,
                 request: OCRRequest) throws -> OCRResult {
         let condition = ConditionTuple(model: tool, quant: "n/a", dpi: request.dpi,
                                        docType: request.docType, platform: "python",
                                        hardware: HostInfo.hardwareLabel(),
                                        instrument: BestOCRVersion.string,
-                                       toolVersion: toolVersion)
+                                       toolVersion: toolVersion, markerMode: markerMode)
         let result = OCRResult(engineID: id, pages: pages, condition: condition,
                                document: DocumentStructure(blocks: blocks,
                                                            loadSeconds: loadSeconds))
@@ -257,7 +269,7 @@ extension DocumentPipelineEngine {
     /// PP-DocLayoutV2 layout detection → crop → VL recognition → assemble.
     /// Chosen for Apple Silicon because the layout model is a **detection**
     /// model and never touches llama.cpp's `json_schema` → GBNF path — the path
-    /// that breaks marker's *balanced-mode* layout (#15).
+    /// implicated in the marker 2.0 balanced-mode run in #15.
     public static func paddleOCRPipeline() -> DocumentPipelineEngine {
         DocumentPipelineEngine(
             tool: "paddleocr-pipeline",
@@ -283,8 +295,8 @@ extension DocumentPipelineEngine {
                                              languages: ["en", "zh-Hant", "zh-Hans", "ja"],
                                              needsNetwork: false, memoryClass: .heavy,
                                              assembly: .readingOrder),
-            installHint: "uv tool install marker-pdf  (provides marker_single on PATH)",
-            tradeoff: "best inline-math LaTeX of the engines compared in #15. Layout is only fragile in --mode balanced, whose VLM layout goes through llama.cpp's json_schema → GBNF path; the adapter lets marker take its device default (fast on Apple Silicon: CPU layout detectors, so layout stays OUT of the grammar path). Cost: marker_single reloads its models per page, so per-page seconds include that reload",
+            installHint: "uv tool install marker-pdf  (check which marker_single is first on PATH)",
+            tradeoff: "marker chooses its device default. Set BESTOCR_MARKER_MODE=accurate to try full-page OCR on supported versions. Check layout and math: #15 saw ordering errors with balanced on 2.0, #81 saw column mixing with fast on 2.2.1. Per-page time includes model reload.",
             invocation: .perPage)
     }
 

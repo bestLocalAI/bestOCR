@@ -112,6 +112,42 @@ struct ToolVersionTests {
 
     // MARK: - The embedded adapters actually emit a version
 
+    @Test func documentAdaptersReportDistributionVersions() throws {
+        guard let python = AdapterProtocolV1.locatePython() else {
+            print("SKIP: no python3")
+            return
+        }
+        let dir = try Fixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let marker = dir.appendingPathComponent("marker.py")
+        let paddle = dir.appendingPathComponent("paddle.py")
+        try DocumentAdapterScripts.marker.write(to: marker, atomically: true, encoding: .utf8)
+        try DocumentAdapterScripts.paddleOCRPipeline.write(to: paddle, atomically: true, encoding: .utf8)
+        let driver = #"""
+        import importlib.metadata, pathlib, runpy, sys, types
+        from unittest.mock import patch
+        root = pathlib.Path(sys.argv[1]).parent
+        (root / "lib/python3/site-packages/marker_pdf-2.2.1.dist-info").mkdir(parents=True)
+        cli = root / "marker_single"
+        cli.write_text(f"#!{root}/bin/python\n")
+        print(runpy.run_path(sys.argv[1])["marker_version"](str(cli)))
+        sys.modules["paddleocr"] = types.SimpleNamespace(PaddleOCRVL=object, __version__="fallback")
+        probe = runpy.run_path(sys.argv[2])["probe"]
+        with patch("importlib.metadata.version", return_value="3.7.0"):
+            probe()
+        with patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError):
+            probe()
+        """#
+        let run = try Subprocess.run(python, arguments: ["-c", driver, marker.path, paddle.path])
+        try #require(run.exitCode == 0, "\(run.stderr)")
+        let lines = run.stdout.split(separator: "\n")
+        #expect(lines.first == "2.2.1")
+        let versions = try lines.dropFirst().map {
+            try JSONDecoder().decode(AdapterProtocolV1.ProbeReply.self, from: Data($0.utf8)).version
+        }
+        #expect(versions == ["3.7.0 (PaddleOCRVL)", "fallback (PaddleOCRVL)"])
+    }
+
     /// The classic adapters never had a compile check (the doc adapters do).
     @Test(arguments: ["rapidocr", "cnocr", "surya"])
     func classicAdapterIsValidPython(tool: String) throws {
