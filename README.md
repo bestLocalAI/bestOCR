@@ -246,6 +246,31 @@ defaults override via `BESTOCR_{CLAUDE,OPENAI,GEMINI}_MODEL`). nougat is
 deferred: its local install is stranded in a pipx venv and upstream is
 archived — the adapter protocol makes re-admission a script-drop when wanted.
 
+### Choosing a marker mode
+
+Install marker without a version pin (`uv tool install marker-pdf`). Check
+`command -v marker_single` if you have multiple installations. Use the version
+in the run's `condition.tool_version` when reporting results. Version pins are
+for frozen measuring instruments such as measureOCR.
+
+On a version that supports it, try full-page OCR for columns and display math:
+
+```bash
+BESTOCR_MARKER_MODE=accurate bestocr run paper.pdf --engine doc.marker
+```
+
+An unset or blank value leaves the choice to marker (no `--mode` flag).
+Marker 2.2.1 also accepts `fast` and `balanced`. Check the result against the
+page. The one-page comparison in #81 found column mixing with `fast` and some
+remaining math errors with `accurate`. The ordering problems in #15 involved
+`balanced` on 2.0. Neither observation establishes a general ranking.
+
+`condition.marker_mode` in the metadata, run log and ingested evidence records
+the CLI setting. `device-default` means the flag was omitted. It does not
+identify the backend that marker selected. Use the same environment setting
+for `recommend` and `run`. Older records with no mode remain readable and do
+not contribute to marker rankings or consensus priors.
+
 ## Evidence discipline (the core design constraint)
 
 Every number a future `recommend` returns carries a three-part label —

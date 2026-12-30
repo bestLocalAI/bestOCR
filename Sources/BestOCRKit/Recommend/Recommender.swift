@@ -1,3 +1,5 @@
+import Foundation
+
 /// Evidence-disciplined recommendation (spec §6.1; schema.md hard rules):
 /// ranking and capability-filtering are different speech acts — the answer
 /// always states which one it is.
@@ -21,6 +23,7 @@ public enum Recommender {
     /// "glm-ocr-anova:q8_0" → "glm-ocr": evidence rows name base models; live
     /// engines carry build/quant-suffixed tags.
     static func baseModel(_ model: String) -> String {
+        if model == "doc.marker" { return "marker" }
         var base = model
         if let colon = base.firstIndex(of: ":") { base = String(base[..<colon]) }
         if base.hasSuffix("-anova") { base = String(base.dropLast("-anova".count)) }
@@ -36,6 +39,7 @@ public enum Recommender {
         // other engine types fall back to their suffix ("vlm.glm-ocr" →
         // "glm-ocr") so row matching never depends on the concrete type.
         let id = engine.id
+        if id == "doc.marker" { return "marker" }
         if id.hasPrefix("vlm.") || id.hasPrefix("ext."),
            let dot = id.firstIndex(of: ".") {
             return baseModel(String(id[id.index(after: dot)...]))
@@ -67,6 +71,12 @@ public enum Recommender {
 
     public static func recommend(workload: WorkloadSpec, registry: EngineRegistry,
                                  evidence: EvidenceStore) -> Recommendation {
+        recommend(workload: workload, registry: registry, evidence: evidence,
+                  environment: ProcessInfo.processInfo.environment)
+    }
+
+    static func recommend(workload: WorkloadSpec, registry: EngineRegistry,
+                          evidence: EvidenceStore, environment: [String: String]) -> Recommendation {
         // 1. Capability filter (never rank what can't do the job).
         let candidates = registry.engines.filter { engine in
             if engine.family == .cloudReference { return false }   // spec §6.1.3
@@ -91,7 +101,13 @@ public enum Recommender {
         //    priority's preference order that has usable rows, T3 excluded
         //    (schema.md: never ranked, never blended across estimands).
         let candidateKeys = Set(candidates.map(engineModelKey))
-        let docRows = evidence.rows(docType: workload.docType)
+        // Match the setting that the adapter will pass BEFORE selecting
+        // estimand or tier. Legacy rows have no known mode.
+        let mode = environment["BESTOCR_MARKER_MODE"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let markerMode = mode.isEmpty ? "device-default" : mode
+        let docRows = evidence.rows(docType: workload.docType).filter {
+            baseModel($0.condition.model) != "marker" || $0.condition.markerMode == markerMode
+        }
         var wanted = estimands(for: workload.priority)[0]
         var usable: [EvidenceRow] = []
         for preference in estimands(for: workload.priority) {
@@ -152,6 +168,7 @@ public enum Recommender {
             Recommendation.Entry(
                 engineID: pair.engine.id,
                 note: labelled("\(Estimand.canonical(wanted.name)) = \(pair.row.value) (\(tier), \(pair.row.source))"
+                    + (pair.row.condition.markerMode.map { " — marker mode: \($0)" } ?? "")
                     + (pair.row.caveat.map { " — caveat: \($0)" } ?? ""), pair.engine))
         }
         // Other-tier evidence is surfaced but never mixed into the ranking.

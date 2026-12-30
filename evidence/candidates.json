@@ -45,10 +45,10 @@
       "caveats": "document-conversion focus; output format differs from plain-markdown contract"
     },
     {
-      "model": "marker 2.0 (datalab; surya-2 + document assembly)",
+      "model": "marker (datalab; document assembly)",
       "role": "document-assembly engine candidate — measured on our corpus (#15); implementation target doc.marker (#16)",
       "tier": "T2",
-      "evidence": "2026-07-23 run over 20 scanned image-only exam PDFs (~100 pages; math + tables + multi-column), fully on-machine, --mode balanced, surya-2 GGUF served by llama-server: text OCR and inline-math LaTeX produced cleanly (best math of the three engines compared); reading order degraded — page headers/footers interleave mid-question",
+      "evidence": "2026-07-23 marker 2.0 run over 20 scanned image-only exam PDFs (~100 pages; math + tables + multi-column), fully on-machine, --mode balanced, surya-2 GGUF served by llama-server: text OCR and inline-math LaTeX produced cleanly (best math of the three engines compared); reading order degraded — page headers/footers interleave mid-question",
       "caveats": "APPLE-SILICON LAYOUT FRAGILITY: surya-2 sends response_format json_schema for its layout/table models, which llama-server must convert to GBNF. brew build 9960 aborted the whole run ('Failed to initialize samplers: failed to parse grammar' → health-check failure, no output); build 10090 completes but the layout/table grammar still fails (~20 errors/doc), so assembly — marker's signature capability — is the casualty on this path. Text + inline-math survive because they go through the recognition VLM, not the grammar path. Upgrading llama.cpp is the right first step but not a fix: its structured-output path is weaker than vllm's. Estimand note: the T2 claim here is qualitative fidelity on our corpus, NOT a benchmark score — do not mix with surya's vendor olmOCR-bench number"
     },
     {
