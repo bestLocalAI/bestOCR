@@ -12,7 +12,7 @@ from fusion import tokens
 from plain_ocr import native_rendering
 from structures import math_plain, table_rows
 from run import run, native_items
-from document import make_document, markdown
+from document import encode, make_document, markdown
 from layout import extract
 from local_ocr import recognize, LocalError
 
@@ -188,7 +188,7 @@ def main():
         compare[name+"_fused"]=measure(subset,[row["text"] for row in rows if row["page"] in selected])
         document = make_document(audits[name])
         save(name+"-fusion.json", audits[name])
-        save(name+"-document.json", document)
+        (args.out/(name+"-document.json")).write_bytes(encode(document).encode("utf-8"))
         (args.out/(name+".md")).write_bytes(markdown(document).encode("utf-8"))
     metrics["suspect_only"]=compare
     save("metrics.json",metrics)

@@ -1,6 +1,6 @@
 # bestOCR #83　原生文字層與 OCR 的段落融合
 
-這是預設關閉的本機試行版。輸入為 PDF、原頁碼分診結果和必要頁面的 OCR 轉錄，輸出為 [標準文件 document.json](DOCUMENT.md)、閱讀稿 transcript.md 與稽核檔 fusion.json。一般文字以原生字詞為準。OCR 提供可核對的段落切點、公式與表格。掃描頁沿用整頁 OCR。
+這是預設關閉的本機試行版。輸入為 PDF、原頁碼分診結果和必要頁面的 OCR 轉錄，輸出為 [標準文件 document.json v2](DOCUMENT.md)、閱讀稿 transcript.md 與稽核檔 fusion.json。一般文字以原生字詞為準。OCR 提供可核對的段落切點、公式與表格。掃描頁沿用整頁 OCR。
 
 [需求 #83](https://github.com/bestLocalAI/bestOCR/issues/83)　·　[逐頁分診 #80](https://github.com/bestLocalAI/bestOCR/issues/80)　·　[oMLX 遷移 #82](https://github.com/bestLocalAI/bestOCR/issues/82)　·　[基準 PR #84](https://github.com/bestLocalAI/bestOCR/pull/84)　·　[Swift 整合與驗收](SWIFT.md)
 
@@ -13,6 +13,7 @@ python3 -m pip install -r requirements.txt
 python3 -m unittest -v
 python3 run.py fixtures/paper.pdf fixtures/input.json --plan
 python3 run.py fixtures/paper.pdf fixtures/input.json --out demo
+python3 document.py --validate demo/document.json
 python3 document.py demo/fusion.json --check demo/document.json --markdown demo/transcript.md
 python3 evaluate.py --suite paper --replay-tesseract --out base-replay
 python3 evaluate.py --suite challenge --replay-tesseract --out challenge-replay

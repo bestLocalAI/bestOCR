@@ -51,8 +51,24 @@ struct BridgeReplay {
         }
         guard final == output else { throw Bridge.Failure.incompleteOutput }
         if root != nil {
-            let document = try JSONDecoder().decode(BestOCRDocument.self, from: read("tesseract-document.json"))
-            try document.validate(against: JSONDecoder().decode(Bridge.Response.self, from: final))
+            let audit = try JSONDecoder().decode(Bridge.Response.self, from: final)
+            let document = try BestOCRDocument.read(read("tesseract-document.json"), against: audit)
+            let scripted = try JSONDecoder().decode(Bridge.Response.self, from: read("scripted-fusion.json"))
+            let other = try BestOCRDocument.read(read("scripted-document.json"), against: scripted)
+            do {
+                let invalid = try JSONDecoder().decode([String: Data].self, from: read("invalid-wire.json"))
+                guard !invalid.isEmpty else { throw Bridge.Failure.invalidPlan }
+                for (name, data) in invalid {
+                    if (try? BestOCRDocument.read(data, against: scripted)) != nil {
+                        print("Incorrectly accepted case \(name)")
+                        throw Bridge.Failure.incompleteOutput
+                    }
+                }
+                print("Rejected \(invalid.count) invalid wire cases in Swift")
+            }
+            guard Data(other.markdown.utf8) == (try read("scripted.md")) else {
+                throw Bridge.Failure.incompleteOutput
+            }
             guard Data(document.markdown.utf8) == (try read("tesseract.md")) else {
                 throw Bridge.Failure.incompleteOutput
             }

@@ -42,9 +42,8 @@ PY
 CLI 先驗證工作程式的稽核檔，再由相同的本機匯出程式產生標準文件。Swift 核對頁碼、區塊來源、Unicode 碼位區間與原稿，最後才產生閱讀稿。若需完整 Schema 驗證，請使用 [格式文件](DOCUMENT.md) 中的核對指令。
 
 ~~~swift
-let document = try JSONDecoder().decode(BestOCRDocument.self, from: documentData)
 let audit = try JSONDecoder().decode(ParagraphFusionBridge.Response.self, from: auditData)
-try document.validate(against: audit)
+let document = try BestOCRDocument.read(documentData, against: audit)
 let needsReview = document.pages.filter { $0.review }.map { $0.page }
 ~~~
 
@@ -71,6 +70,7 @@ swiftc -swift-version 6 -parse-as-library \
   "$worker/BridgeReplay.swift" -o "$out/replay"
 for suite in paper challenge; do
   python3 "$worker/evaluate.py" --suite "$suite" --replay-tesseract --out "$out/$suite"
+  python3 "$worker/test_wire.py" "$out/$suite"
   "$out/replay" "$out/$suite"
 done
 ```

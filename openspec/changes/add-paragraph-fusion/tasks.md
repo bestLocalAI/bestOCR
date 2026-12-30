@@ -12,3 +12,4 @@
 - [x] 用 Swift/Foundation 驗證非連續頁碼、重繪文字、來源完整性及引擎條件。
 - [ ] 以可使用 Metal 的本機 oMLX 環境比較 GLM-OCR 與 OvisOCR2 的實際辨識結果。
 - [x] 實作 Versioned document interchange，核對原頁編號、段落區間、結構資料、來源與 Markdown 一致性。
+- [x] 實作 Unambiguous interpretation，以共用反例核對 v2 編碼、行內公式區間及跨欄位一致性。

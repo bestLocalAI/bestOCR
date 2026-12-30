@@ -5,7 +5,8 @@ import re
 from pathlib import Path
 from contextlib import redirect_stdout
 import sys
-from document import make_document, encode, markdown
+from document import make_document, encode, markdown, inline_ranges
+from wire import load
 from layout import extract, plan
 from fusion import cleanup, fuse
 
@@ -85,6 +86,8 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
     for item in items:
         if item["kind"] == "text" and item["refs"] and headings.issuperset(item["refs"]):
             item["heading"] = True
+        if item.get("inline"):
+            item["inline_output"] = inline_ranges(item)
         item["output_range"] = [start, start + len(item["text"])]
         start = item["output_range"][1] + 2
         if item["source"] == "native_words_ocr_layout" and "inline" in page["signals"]:
@@ -132,7 +135,7 @@ def main():
     parser.add_argument("--out",type=Path)
     args=parser.parse_args()
     with redirect_stdout(sys.stderr):
-        result=run(args.pdf,json.loads(args.request.read_text()),args.plan)
+        result=run(args.pdf,load(args.request),args.plan)
     incomplete = not args.plan and any("no_transcript" in p["issues"] for p in result["pages"])
     raw=json.dumps(result,ensure_ascii=False,indent=2)+"\n"
     if not args.out:
@@ -142,7 +145,7 @@ def main():
         (args.out/("plan.json" if args.plan else "fusion.json")).write_text(raw)
         if not args.plan and not incomplete:
             document = make_document(result)
-            (args.out/"document.json").write_text(encode(document), encoding="utf-8")
+            (args.out/"document.json").write_bytes(encode(document).encode("utf-8"))
             (args.out/"transcript.md").write_bytes(markdown(document).encode("utf-8"))
     if incomplete:
         return 2

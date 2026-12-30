@@ -52,7 +52,7 @@ public enum ParagraphFusionBridge {
         let engine, platform, model, runtime, quant: String
         let dpi: Int
     }
-    fileprivate struct Block: Decodable, Sendable {
+    struct Block: Decodable, Sendable {
         let id: String
         let members: [String]?
         let text: String?
@@ -60,9 +60,13 @@ public enum ParagraphFusionBridge {
         let size: Double?
         let verified_for: [String]?
         let rendering: String?
+        let cells: [[String?]]?
     }
     struct Item: Decodable, Sendable {
         struct Conflict: Decodable, Sendable {}
+        let kind: String?
+        let heading: Bool?
+        let inline_output: [[Int]]?
         let text, source: String
         let refs, ocr: [String]
         let conflicts: [Conflict]?
@@ -78,7 +82,7 @@ public enum ParagraphFusionBridge {
         public let text: String?
         public let issues: [String]?
         fileprivate let condition: Condition?
-        fileprivate let raw, ocr_blocks, excluded: [Block]?
+        let raw, ocr_blocks, excluded: [Block]?
         fileprivate let removed: [String]?
         fileprivate let overprints: [String: String]?
         let items: [Item]?

@@ -155,8 +155,7 @@ struct ParagraphFusionCLI {
         }
         let audit = try JSONDecoder().decode(Bridge.Response.self, from: result)
         let data = try await worker.document(result)
-        let document = try JSONDecoder().decode(BestOCRDocument.self, from: data)
-        try document.validate(against: audit)
+        let document = try BestOCRDocument.read(data, against: audit)
         try Task.checkCancellation()
         try fm.createDirectory(at: dest, withIntermediateDirectories: false, attributes: permissions)
         try result.write(to: dest.appendingPathComponent("fusion.json"), options: .withoutOverwriting)

@@ -108,7 +108,7 @@ The worker SHALL preserve native text on tied assignments or actual token loss. 
 
 ### Requirement: Versioned document interchange
 
-The Python and Swift trial CLIs SHALL publish bestocr.document v1 alongside the existing Markdown and audit for a complete selection. Each ordered block SHALL map to its original page, audit item and Unicode scalar range.
+The Python and Swift trial CLIs SHALL publish bestocr.document v2 alongside the existing Markdown and audit for a complete selection. Each ordered block SHALL map to its original page, audit item and Unicode scalar range.
 
 #### Scenario: Multiple paragraphs and sparse pages
 
@@ -124,3 +124,17 @@ The Python and Swift trial CLIs SHALL publish bestocr.document v1 alongside the 
 
 - **WHEN** any requested scan lacks a usable transcript
 - **THEN** neither a standard document nor a Markdown transcript is delivered
+
+### Requirement: Unambiguous interpretation
+
+Readers SHALL verify the original canonical bytes and reject inconsistent fields. Only explicit block-local Unicode scalar intervals SHALL designate inline math.
+
+#### Scenario: Reject ambiguous encodings and conflicting representations
+
+- **WHEN** a key repeats, a number has an alternate spelling, or a derived table, formula, range or review flag contradicts the document
+- **THEN** the reader rejects the complete document without guessing or silently repairing a field
+
+#### Scenario: Preserve repeated literal text
+
+- **WHEN** only the second of two identical strings is a verified formula
+- **THEN** only the second interval is math and the first remains literal text

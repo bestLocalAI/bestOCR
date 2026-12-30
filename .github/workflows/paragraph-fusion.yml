@@ -36,6 +36,7 @@ jobs:
           swiftc -swift-version 6 -parse-as-library ../../Sources/BestOCRKit/Triage/TriageReport.swift ../../Sources/BestOCRKit/Fusion/ParagraphFusionBridge.swift ../../Sources/BestOCRKit/Fusion/BestOCRDocument.swift BridgeReplay.swift -o "$RUNNER_TEMP/replay"
           for suite in paper challenge; do
             python evaluate.py --suite "$suite" --replay-tesseract --out "$RUNNER_TEMP/$suite"
+            python test_wire.py "$RUNNER_TEMP/$suite"
             "$RUNNER_TEMP/replay" "$RUNNER_TEMP/$suite"
           done
   regression:

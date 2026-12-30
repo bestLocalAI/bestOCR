@@ -1,4 +1,4 @@
-"""Public v1 interchange format. Gold, schema and worker are separate checks."""
+"""Public v2 interchange format. Gold, schema and worker are separate checks."""
 from copy import deepcopy
 from pathlib import Path
 import subprocess
@@ -117,7 +117,7 @@ class DocumentTests(unittest.TestCase):
         self.assertIsNone(doc["pdf_page_count"])
 
     def test_schema_rejects_wrong_version_leaks_and_unverified_structure(self):
-        for field in (dict(version=2), dict(format="unknown"), dict(raw="private")):
+        for field in (dict(version=1), dict(format="unknown"), dict(raw="private")):
             self.assertFalse(self.validator.is_valid(dict(make_document(self.paper), **field)))
         doc = make_document(self.challenge)
         table = next(b for b in doc["pages"][2]["blocks"] if b["kind"] == "table")
