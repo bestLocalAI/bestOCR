@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change 'triage-single-entry'. Update Purpose after archive.
+Recommend page-level extraction paths from the native text, structure and scan evidence available locally. Report the measurements without executing the recommended OCR path.
 
 ## Requirements
 
@@ -10,14 +10,21 @@ TBD - created by archiving change 'triage-single-entry'. Update Purpose after ar
 
 The triage capability SHALL measure, for every page of a PDF input, the number of extractable text-layer characters (whitespace excluded), and SHALL classify each page as text-bearing when the count meets or exceeds the configured minimum (`BESTOCR_TRIAGE_TEXT_MIN`, default 200). Image inputs (png/jpg/tiff/heic/bmp) SHALL be classified as having no text layer without invoking the probe. The verdict SHALL be per-page; a file-level route is derived by aggregation and SHALL NOT overwrite per-page verdicts.
 
+Below that threshold, recognisable words or local structural evidence SHALL also qualify, unless scanning the PDF content stream detects an image or form, or cannot exclude one. The optional per-page `signals` field SHALL explain these exceptions as `sparse_text` or `possible_scan`. Its absence SHALL be accepted on legacy reports.
+
+#### Scenario: Sparse text and partial scans
+
+- **WHEN** a title and sentence are extracted from a short native page and also from a page with an image underneath
+- **THEN** the first page retains its text and the second stays on `ocr_full`. A page number alone does not qualify as usable prose.
+
 #### Scenario: Born-digital PDF
 
-- **WHEN** every page of a PDF yields at least the configured minimum of text characters
+- **WHEN** every page of a PDF yields at least the configured minimum of text characters without suspect structure
 - **THEN** the report marks all pages `has_text_layer: true` and the route is `text_direct`
 
 #### Scenario: Scanned PDF
 
-- **WHEN** every page yields fewer characters than the configured minimum
+- **WHEN** every page yields fewer characters than the configured minimum and lacks usable native content
 - **THEN** the route is `ocr_full`
 
 #### Scenario: Hybrid document
@@ -27,7 +34,7 @@ The triage capability SHALL measure, for every page of a PDF input, the number o
 
 ##### Example: three-page hybrid
 
-- **GIVEN** page text-character counts [1834, 12, 1560] with `text_chars_min` = 200
+- **GIVEN** page text-character counts [1834, 12, 1560] with `text_chars_min` = 200 and only repeated glyphs on the second page
 - **WHEN** triage runs
 - **THEN** `per_page_routes` is {"1": "text_direct", "2": "ocr_full", "3": "text_direct"} and `route` is `mixed`
 
@@ -81,9 +88,14 @@ For text-bearing pages, the triage capability SHALL compute a fragment ratio (pr
 - **WHEN** a page's extracted text consists mostly of scattered 1–2 character tokens (the pdftotext signature of shredded mathematical notation)
 - **THEN** the page appears in `suspect_pages` and its per-page route is `render_suspect_pages`
 
+#### Scenario: Local structure surrounded by prose
+
+- **WHEN** an equation or aligned columns in the layout extraction occur amid ordinary paragraphs
+- **THEN** local structure SHALL independently trigger `render_suspect_pages` and the matching `equation` or `aligned_columns` signal, even below the fragment threshold. Subset reports SHALL retain signals and original page numbers.
+
 #### Scenario: Prose page passes
 
-- **WHEN** a page's fragment ratio is at or below the configured maximum
+- **WHEN** a page's fragment ratio is at or below the configured maximum and there is no local structural evidence
 - **THEN** the page is not listed in `suspect_pages` and its route is `text_direct`
 
 

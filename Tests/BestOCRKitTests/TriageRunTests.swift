@@ -9,7 +9,7 @@ import Testing
 /// -layout invocation, subset rekeying) is covered without shipping binary
 /// fixtures. pdftotext itself is probed per repo discipline — SKIP, never
 /// fake-pass, when poppler is absent.
-private func makePDF(pages: [String]) throws -> URL {
+private func makePDF(pages: [String], imagePage: Int? = nil) throws -> URL {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("triage-fixture-\(UUID().uuidString).pdf")
     var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
@@ -17,8 +17,15 @@ private func makePDF(pages: [String]) throws -> URL {
         throw OCREngineError(engine: "test", message: "cannot create PDF context")
     }
     let font = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
-    for text in pages {
+    for (index, text) in pages.enumerated() {
         context.beginPDFPage(nil)
+        if index + 1 == imagePage {
+            let bitmap = try #require(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8,
+                                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            bitmap.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            context.draw(try #require(bitmap.makeImage()), in: mediaBox)
+        }
         let attributed = NSAttributedString(string: text, attributes: [
             kCTFontAttributeName as NSAttributedString.Key: font,
         ])
@@ -84,6 +91,18 @@ struct TriageRunTests {
         #expect(report.degraded == nil)
         #expect(report.route == .textDirect)
         #expect(report.pages.allSatisfy { $0.hasTextLayer })
+    }
+
+    @Test func sparseTextAndScannedBodyUseOriginalPageNumbers() throws {
+        guard pdftotextPresent else { print("SKIP: pdftotext not installed"); return }
+        let title = "Appendix\nAll measures were repeated."
+        let pdf = try makePDF(pages: [proseText, title, title, "Findings\nz=x+3"], imagePage: 3)
+        defer { try? FileManager.default.removeItem(at: pdf) }
+        let report = TriageProbe.run(inputPath: pdf.path, pages: [2, 3, 4], config: config)
+        #expect(report.degraded == nil)
+        #expect(report.perPageRoutes == ["2": "text_direct", "3": "ocr_full", "4": "render_suspect_pages"])
+        #expect(report.suspectPages == [4])
+        #expect(report.pages.map(\.signals) == [[.sparseText], [.possibleScan], [.sparseText, .equation]])
     }
 
     // MARK: - runComplete divergence gate (no PDF or poppler needed)

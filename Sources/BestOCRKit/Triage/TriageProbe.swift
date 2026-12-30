@@ -50,6 +50,14 @@ public enum TriageProbe {
     public static func measure(pages pageTexts: [String], config: Config,
                                divergence: TriageReport.Divergence? = nil,
                                degraded: TriageReport.Degraded? = nil) -> TriageReport {
+        measure(pages: pageTexts, config: config, divergence: divergence,
+                degraded: degraded, possibleScan: { _ in false })
+    }
+
+    private static func measure(pages pageTexts: [String], config: Config,
+                                divergence: TriageReport.Divergence?,
+                                degraded: TriageReport.Degraded?,
+                                possibleScan: (Int) -> Bool) -> TriageReport {
         var measures: [TriageReport.PageMeasure] = []
         var suspectPages: [Int] = []
         var routes: [String: String] = [:]
@@ -57,13 +65,22 @@ public enum TriageProbe {
         for (index, text) in pageTexts.enumerated() {
             let page = index + 1
             let textChars = text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }.count
-            let hasTextLayer = textChars >= config.textCharsMin
+            var signals: [TriageReport.PageMeasure.Signal] = []
+            let structure = structureSignals(text)
+            var hasTextLayer = textChars >= config.textCharsMin
+            if !hasTextLayer && (usableShortText(text) || !structure.isEmpty) {
+                // A native header over a scanned body must not hide the image.
+                hasTextLayer = !possibleScan(index)
+                signals.append(hasTextLayer ? .sparseText : .possibleScan)
+            }
             let ratio = hasTextLayer ? fragmentRatio(of: text) : 0
-            let suspect = hasTextLayer && ratio > config.fragmentRatioMax
+            if hasTextLayer { signals += structure }
+            let suspect = hasTextLayer && (ratio > config.fragmentRatioMax || !structure.isEmpty)
 
             measures.append(.init(page: page, textChars: textChars,
                                   hasTextLayer: hasTextLayer,
-                                  fragmentRatio: ratio, suspect: suspect))
+                                  fragmentRatio: ratio, suspect: suspect,
+                                  signals: signals.isEmpty ? nil : signals))
             if suspect { suspectPages.append(page) }
 
             let route: TriageReport.Route =
@@ -87,6 +104,84 @@ public enum TriageProbe {
                             thresholds: .init(textCharsMin: config.textCharsMin,
                                               fragmentRatioMax: config.fragmentRatioMax),
                             degraded: degraded)
+    }
+
+    /// Below the normal threshold, require lexical evidence. Page numbers,
+    /// repeated glyphs and isolated initials are insufficient on their own.
+    private static func usableShortText(_ text: String) -> Bool {
+        guard !text.contains("\u{FFFD}") else { return false }
+        let words = text.split { !$0.isLetter }
+        return words.contains { $0.count >= 3 && Set($0).count >= 2 }
+            || Set(words.filter { $0.count >= 2 }).count >= 2
+    }
+
+    /// With pdftotext -layout, adjacent rows with a common right-hand
+    /// column start indicate a gutter or table. Ignore indentation, ordinary
+    /// sentence spacing and isolated wide spaces. Check display math locally
+    /// so a single equation cannot be diluted by several paragraphs.
+    private static func structureSignals(_ text: String) -> [TriageReport.PageMeasure.Signal] {
+        var equation = false, columns = false
+        var previous = Set<Int>()
+        var numericEnd: Int?
+        for line in text.split(whereSeparator: { $0.isNewline }) {
+            let tokens = line.split(whereSeparator: { $0.isWhitespace })
+            guard !tokens.isEmpty else { continue }
+            if !equation {
+                equation = line.contains(where: { "∑∫∏√≈≤≥≠∝".contains($0) })
+                    || line.contains("\\frac{") || line.contains("\\sum_")
+                    || (line.contains("=")
+                        && (tokens.count <= 12 || tokens.contains(where: { ["+", "-", "×", "÷"].contains($0) }))
+                        && !line.contains("://") && line.contains(where: { $0.isLetter || $0.isNumber }))
+            }
+            if !columns {
+                var starts = Set<Int>()
+                var spaces = 0, seenText = false
+                for (offset, character) in line.enumerated() {
+                    if character.isWhitespace {
+                        spaces += 1
+                    } else {
+                        if seenText && spaces >= 3 {
+                            if previous.contains(offset) { columns = true }
+                            starts.insert(offset)
+                        }
+                        seenText = true
+                        spaces = 0
+                    }
+                }
+                // Numeric cells are often right-aligned (e.g. 9 above 100).
+                let end = line.count - spaces
+                let numeric = !starts.isEmpty && tokens.last?.last?.isNumber == true
+                if numeric && numericEnd == end { columns = true }
+                numericEnd = numeric ? end : nil
+                previous = starts
+            }
+            if equation && columns { break }
+        }
+        var signals: [TriageReport.PageMeasure.Signal] = []
+        if equation { signals.append(.equation) }
+        if columns { signals.append(.alignedColumns) }
+        return signals
+    }
+
+    /// A sparse layer may cover just the caption of an image. Only inspect
+    /// these pages. Conservatively include forms (Do) and inline images (BI).
+    /// Unused resources shared across PDF pages do not count as painted.
+    private static func possibleScan(_ page: CGPDFPage?) -> Bool {
+        guard let page, let table = CGPDFOperatorTableCreate() else { return true }
+        defer { CGPDFOperatorTableRelease(table) }
+        let mark: CGPDFOperatorCallback = { _, state in
+            state?.assumingMemoryBound(to: Bool.self).pointee = true
+        }
+        CGPDFOperatorTableSetCallback(table, "Do", mark)
+        CGPDFOperatorTableSetCallback(table, "BI", mark)
+        let stream = CGPDFContentStreamCreateWithPage(page)
+        defer { CGPDFContentStreamRelease(stream) }
+        var found = false
+        return withUnsafeMutablePointer(to: &found) { ptr in
+            let scanner = CGPDFScannerCreate(stream, table, ptr)
+            defer { CGPDFScannerRelease(scanner) }
+            return !CGPDFScannerScan(scanner) || ptr.pointee
+        }
     }
 
     /// Fragment ratio: share of 1–2 character tokens among all tokens on
@@ -196,7 +291,9 @@ public enum TriageProbe {
             }
         }
 
-        var report = measure(pages: texts, config: config)
+        var report = measure(pages: texts, config: config, divergence: nil, degraded: nil) { index in
+            possibleScan(document.page(at: targetPages[index]))
+        }
         // measure() numbers pages 1..N over the texts array; re-key to the
         // actual page numbers when a subset was requested.
         if targetPages != Array(1...texts.count) {
@@ -211,7 +308,8 @@ public enum TriageProbe {
         let mapped = report.pages.enumerated().map { index, m in
             TriageReport.PageMeasure(page: pages[index], textChars: m.textChars,
                                      hasTextLayer: m.hasTextLayer,
-                                     fragmentRatio: m.fragmentRatio, suspect: m.suspect)
+                                     fragmentRatio: m.fragmentRatio, suspect: m.suspect,
+                                     signals: m.signals)
         }
         var routes: [String: String] = [:]
         for (index, page) in pages.enumerated() {

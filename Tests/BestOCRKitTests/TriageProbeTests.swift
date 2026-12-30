@@ -104,6 +104,44 @@ struct TriageProbeTests {
         #expect(report.suspectPages.isEmpty)
     }
 
+    @Test func sparseTextSurvivesWhilePageNumbersAndDamagedLayersDoNot() throws {
+        let report = TriageProbe.measure(
+            pages: ["Appendix\nAll measures were repeated.\u{c}", "結果\n樣本來自同一所學校。",
+                    " 14 ", "p. 8", "� broken", "a\nb\nc", ""], config: config)
+        #expect(report.pages.map(\.hasTextLayer) == [true, true, false, false, false, false, false])
+        #expect(report.pages[0].signals == [.sparseText])
+        #expect(report.perPageRoutes["2"] == "text_direct")
+        #expect(report.route == .mixed)
+        #expect(try JSONDecoder().decode(TriageReport.self, from: JSONEncoder().encode(report)) == report)
+    }
+
+    @Test func localStructureSurvivesProseDilution() {
+        let prose = String(repeating: prosePageText + "\n", count: 8)
+        let snippets = ["z=x+3", "f(x) = a + b + c + d + e + f + g", "∑ xᵢ",
+                        "Left prose       Right prose\nLeft again       Right again",
+                        "Product    Count\nMilk           2\nCoffee        12"]
+        let report = TriageProbe.measure(pages: snippets.map { prose + $0 }, config: config)
+        #expect(report.pages.allSatisfy { $0.fragmentRatio < config.fragmentRatioMax })
+        #expect(report.suspectPages == [1, 2, 3, 4, 5])
+        #expect(report.pages[0].signals == [.equation])
+        #expect(report.pages[3].signals == [.alignedColumns])
+        #expect(report.pages[4].signals == [.alignedColumns])
+        #expect(report.route == .renderSuspectPages)
+    }
+
+    @Test func sparseMathAndTablesAreSuspectWithoutAProseHeader() {
+        let report = TriageProbe.measure(pages: ["x=2", "1      2\n3      4"], config: config)
+        #expect(report.pages[0].signals == [.sparseText, .equation])
+        #expect(report.pages[1].signals == [.sparseText, .alignedColumns])
+        #expect(report.suspectPages == [1, 2])
+    }
+
+    @Test func ordinarySpacingAndURLsAreInsufficientForLayoutAlerts() {
+        let page = "    Heading\n    Introduction\nA phrase     separated once\n"
+            + "See https://example.org/?x=2\n" + prosePageText
+        #expect(TriageProbe.measure(pages: [page], config: config).route == .textDirect)
+    }
+
     // MARK: - Thresholds & env overrides
 
     @Test func thresholdsReportEffectiveValues() {
