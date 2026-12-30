@@ -45,7 +45,7 @@ python evaluate.py --omlx glm ovis --tesseract --poppler --dpi 200 --port 8000 -
 
 ## Swift 入口
 
-從專案根目錄執行，需 macOS 15、Swift 6.1 以上、Poppler 及已裝好依賴的本機 Python。下方示範先用 Tesseract。最後一個參數換成 glm 或 ovis 時會使用本機預設連接埠 8000 和相應模型。Python 參數必須是可信任的絕對路徑。正式發行的套件尚未內建 Python 工作者。
+從專案根目錄執行，需 macOS 15 以上、可解析現有 MCP SDK 的 Swift 6.2.3 以上、Poppler 及已裝好依賴的本機 Python。下方示範先用 Tesseract。最後一個參數換成 glm 或 ovis 時會使用本機預設連接埠 8000 和相應模型。Python 參數必須是可信任的絕對路徑。正式發行的套件尚未內建 Python 工作者。
 
 ~~~bash
 swift test --filter ParagraphFusionBridgeTests
