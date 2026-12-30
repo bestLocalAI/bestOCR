@@ -32,6 +32,32 @@ struct RunLogTests {
         #expect(decoded.id == entry1.id)
     }
 
+    @Test func concurrentAppendsPreserveEveryRunIncludingRepeatedWrites() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("runlog.jsonl")
+        let entries = (0..<100).map {
+            RunLogEntry(from: sampleResult(), input: "/\($0).pdf", output: "/out.md")
+        }
+        // Race the first create as well as appends to the existing file.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for entry in entries {
+                group.addTask {
+                    let log = RunLog(fileURL: file)
+                    try log.append(entry)
+                    try log.append(entry)
+                }
+            }
+            try await group.waitForAll()
+        }
+        let content = try String(contentsOf: file, encoding: .utf8)
+        #expect(content.hasSuffix("\n"))
+        let lines = content.split(separator: "\n")
+        try #require(lines.count == entries.count * 2)
+        let ids = try lines.map { try JSONDecoder().decode(RunLogEntry.self, from: Data($0.utf8)).id }
+        #expect(ids.sorted() == entries.flatMap { [$0.id, $0.id] }.sorted())
+    }
+
     @Test func entriesCarryDistinctIDsAndISO8601Timestamps() {
         let e1 = RunLogEntry(from: sampleResult(), input: "/a.pdf", output: "/o.md")
         let e2 = RunLogEntry(from: sampleResult(), input: "/a.pdf", output: "/o.md")

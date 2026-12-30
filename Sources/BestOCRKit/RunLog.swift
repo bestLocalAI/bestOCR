@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// One run's provenance record (spec §6.2): metadata only — page text lives
@@ -133,19 +134,41 @@ public struct RunLog: Sendable {
     }
 
     public func append(_ entry: RunLogEntry) throws {
-        let dir = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONLines.append([entry], to: fileURL)
+    }
+}
+
+/// Run logs and evidence files can be shared by independent CLI processes.
+enum JSONLines {
+    static func append<Row: Encodable>(_ rows: [Row], to url: URL) throws {
+        guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+
+        // Encode the whole batch before locking or changing the file.
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        var line = try encoder.encode(entry)
-        line.append(Data("\n".utf8))
-        if let handle = try? FileHandle(forWritingTo: fileURL) {
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: line)
-        } else {
-            try line.write(to: fileURL)
+        var data = Data()
+        for row in rows {
+            data.append(try encoder.encode(row))
+            data.append(0x0A)
         }
-    }
 
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        // O_CREAT without O_TRUNC also covers simultaneous first writers.
+        // Keep the exclusive lock until close so even a short write cannot
+        // interleave another process's rows with this batch.
+        let flags = O_WRONLY | O_CREAT | O_APPEND | O_EXLOCK | O_CLOEXEC
+        let path = url.path
+        var fd: Int32
+        repeat {
+            fd = Darwin.open(path, flags, 0o666)
+        } while fd == -1 && errno == EINTR
+        guard fd != -1 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
+                          userInfo: [NSFilePathErrorKey: path])
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: data)
+        try handle.close()
+    }
 }
