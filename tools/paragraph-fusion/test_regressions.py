@@ -56,6 +56,7 @@ class IncompleteScans(unittest.TestCase):
             self.assertEqual(cli.returncode, 2)
             self.assertTrue((output / "fusion.json").is_file())
             self.assertFalse((output / "transcript.md").exists())
+            self.assertFalse((output / "document.json").exists())
             self.assertEqual(output.stat().st_mode & 0o077, 0)
 
     def test_invalid_envelope(self):

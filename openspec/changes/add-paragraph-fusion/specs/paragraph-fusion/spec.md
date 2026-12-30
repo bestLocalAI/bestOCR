@@ -105,3 +105,22 @@ The worker SHALL preserve native text on tied assignments or actual token loss. 
 
 - **WHEN** the caller explicitly selects original pages 4 and 2
 - **THEN** only pages 2 and 4 are delivered in document order, and an incomplete selection fails before recognition
+
+### Requirement: Versioned document interchange
+
+The Python and Swift trial CLIs SHALL publish bestocr.document v1 alongside the existing Markdown and audit for a complete selection. Each ordered block SHALL map to its original page, audit item and Unicode scalar range.
+
+#### Scenario: Multiple paragraphs and sparse pages
+
+- **WHEN** one alignment item spans several paragraphs on a selected page
+- **THEN** each paragraph gets a page-local ID and range, shares the same evidence index and reconstructs the exact reading text
+
+#### Scenario: Verified structure and fallback
+
+- **WHEN** a display formula or table cannot be verified
+- **THEN** keep the original text with review reasons and omit structured LaTeX and cells
+
+#### Scenario: Incomplete scan
+
+- **WHEN** any requested scan lacks a usable transcript
+- **THEN** neither a standard document nor a Markdown transcript is delivered

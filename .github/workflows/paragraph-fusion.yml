@@ -33,7 +33,7 @@ jobs:
       - name: Replay real worker JSON through the Foundation bridge
         working-directory: tools/paragraph-fusion
         run: |
-          swiftc -swift-version 6 -parse-as-library ../../Sources/BestOCRKit/Triage/TriageReport.swift ../../Sources/BestOCRKit/Fusion/ParagraphFusionBridge.swift BridgeReplay.swift -o "$RUNNER_TEMP/replay"
+          swiftc -swift-version 6 -parse-as-library ../../Sources/BestOCRKit/Triage/TriageReport.swift ../../Sources/BestOCRKit/Fusion/ParagraphFusionBridge.swift ../../Sources/BestOCRKit/Fusion/BestOCRDocument.swift BridgeReplay.swift -o "$RUNNER_TEMP/replay"
           for suite in paper challenge; do
             python evaluate.py --suite "$suite" --replay-tesseract --out "$RUNNER_TEMP/$suite"
             "$RUNNER_TEMP/replay" "$RUNNER_TEMP/$suite"
@@ -85,3 +85,6 @@ jobs:
           assert [(p['page'], p['needs_ocr']) for p in pages] == [(2, False), (4, True)]
           assert pages[0]['condition'] is None and pages[1]['condition']['platform'] == 'tesseract'
           PY
+          for result in "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/subset"; do
+            python "$worker/document.py" "$result/fusion.json" --check "$result/document.json" --markdown "$result/transcript.md"
+          done

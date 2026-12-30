@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from contextlib import redirect_stdout
 import sys
+from document import make_document, encode, markdown
 from layout import extract, plan
 from fusion import cleanup, fuse
 
@@ -80,7 +81,10 @@ def process(page,route,receipt=None,degraded=False,planning=False,text_chars_min
     # Offsets locate the exact rendered item within page.text, independently
     # of whitespace cleanup, merged blocks and inserted OCR math delimiters.
     start = 0
+    headings = {ref for t in page["native"] if t.get("heading") for ref in t["refs"]}
     for item in items:
+        if item["kind"] == "text" and item["refs"] and headings.issuperset(item["refs"]):
+            item["heading"] = True
         item["output_range"] = [start, start + len(item["text"])]
         start = item["output_range"][1] + 2
         if item["source"] == "native_words_ocr_layout" and "inline" in page["signals"]:
@@ -105,7 +109,8 @@ def run(pdf,data,planning=False):
         raise ValueError("invalid threshold")
     receipts=data.get("ocr",{})
     with fitz.open(pdf) as doc:
-        ids={str(i+1) for i in range(len(doc))}
+        count = len(doc)
+        ids={str(i+1) for i in range(count)}
         routes=data.get("per_page_routes")
         if (not ids or not isinstance(routes,dict) or not isinstance(receipts,dict)
             or not routes or not set(routes)<=ids or not set(receipts)<=set(routes)):
@@ -114,7 +119,10 @@ def run(pdf,data,planning=False):
             validate(value)
         pages=[process(extract(doc[i-1]),routes[str(i)],receipts.get(str(i)),
                        data.get("degraded",False),planning,text_min) for i in sorted(map(int,routes))]
-    return {"version":1,"pages":pages}
+    result = {"version": 1, "pages": pages}
+    if not planning:
+        result["pdf_page_count"] = count
+    return result
 
 def main():
     parser=argparse.ArgumentParser()
@@ -133,8 +141,9 @@ def main():
         args.out.mkdir(mode=0o700,parents=True,exist_ok=False)
         (args.out/("plan.json" if args.plan else "fusion.json")).write_text(raw)
         if not args.plan and not incomplete:
-            (args.out/"transcript.md").write_text("\n\n".join(
-                f"<!-- page {p['page']} -->\n\n"+p["text"] for p in result["pages"])+"\n")
+            document = make_document(result)
+            (args.out/"document.json").write_text(encode(document), encoding="utf-8")
+            (args.out/"transcript.md").write_bytes(markdown(document).encode("utf-8"))
     if incomplete:
         return 2
     return 0

@@ -50,6 +50,13 @@ struct BridgeReplay {
                                       text: r.text, degenerate: r.degenerate)
         }
         guard final == output else { throw Bridge.Failure.incompleteOutput }
+        if root != nil {
+            let document = try JSONDecoder().decode(BestOCRDocument.self, from: read("tesseract-document.json"))
+            try document.validate(against: JSONDecoder().decode(Bridge.Response.self, from: final))
+            guard Data(document.markdown.utf8) == (try read("tesseract.md")) else {
+                throw Bridge.Failure.incompleteOutput
+            }
+        }
         print("Validated \(pages.count) pages and \(ocr.count) receipts")
     }
 }

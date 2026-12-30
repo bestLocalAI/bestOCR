@@ -61,7 +61,7 @@ public enum ParagraphFusionBridge {
         let verified_for: [String]?
         let rendering: String?
     }
-    fileprivate struct Item: Decodable, Sendable {
+    struct Item: Decodable, Sendable {
         struct Conflict: Decodable, Sendable {}
         let text, source: String
         let refs, ocr: [String]
@@ -81,10 +81,11 @@ public enum ParagraphFusionBridge {
         fileprivate let raw, ocr_blocks, excluded: [Block]?
         fileprivate let removed: [String]?
         fileprivate let overprints: [String: String]?
-        fileprivate let items: [Item]?
+        let items: [Item]?
     }
     public struct Response: Decodable, Sendable {
         public let version: Int
+        public let pdf_page_count: Int?
         public let pages: [Page]
     }
 

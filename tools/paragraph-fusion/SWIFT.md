@@ -35,7 +35,18 @@ PY
 | 取得計畫 | 工作程式收到版本 1 的 JSON，內含 `per_page_routes`、`text_chars_min` 及空的 `ocr`。先呼叫 `run.py --plan`。 | 所有頁的 `upstream`、`route`、`needs_ocr` 先核對完畢，才可排入 OCR。已標疑的頁不可直出。舊版 `ocr_full` 只有在 `usable_short_layer` 時可轉直出。 |
 | 取得逐頁轉錄 | 只對 `needs_ocr` 為真的頁，以原頁碼呼叫本機引擎。轉錄必須提供實際 `engine`、`platform`、`model`、`runtime`、`quant`、`dpi`、`text` 與 `degenerate`。 | CLI 驗證所選引擎與平台。第一次辨識失敗即回傳缺少轉錄，交由明確回退規則處理，不會自動換引擎。 |
 | 合併與核對 | 帶入收據，再執行一次 `run.py`。橋接逐頁核對計畫、最終路線、理由及六個條件欄位。 | 每頁正文必須等於 `items` 的文字以兩個換行連接。保留工作程式原始 JSON 位元組及未知欄位。 |
-| 交付 | 新目錄包含 `transcript.md`、`fusion.json`。前端應先顯示 `review` 頁碼及原因，讓使用者定位原始行與辨識區塊。 | 退出碼 0 仍可能需要複核。退出碼 2 代表轉錄不完整。退出碼 1 為輸入、分診、協定或執行錯誤。不得把非零退出碼當作完整交付。 |
+| 交付 | 新目錄包含 [document.json](DOCUMENT.md)、`transcript.md`、`fusion.json`。前端應先顯示 `review` 頁碼及原因，讓使用者定位原始行與辨識區塊。 | 退出碼 0 仍可能需要複核。退出碼 2 代表轉錄不完整。退出碼 1 為輸入、分診、協定或執行錯誤。不得把非零退出碼當作完整交付。 |
+
+### 讀取標準文件
+
+CLI 先驗證工作程式的稽核檔，再由相同的本機匯出程式產生標準文件。Swift 核對頁碼、區塊來源、Unicode 碼位區間與原稿，最後才產生閱讀稿。若需完整 Schema 驗證，請使用 [格式文件](DOCUMENT.md) 中的核對指令。
+
+~~~swift
+let document = try JSONDecoder().decode(BestOCRDocument.self, from: documentData)
+let audit = try JSONDecoder().decode(ParagraphFusionBridge.Response.self, from: auditData)
+try document.validate(against: audit)
+let needsReview = document.pages.filter { $0.review }.map { $0.page }
+~~~
 
 ### 來源一致性
 
@@ -56,6 +67,7 @@ out="$(mktemp -d)"
 swiftc -swift-version 6 -parse-as-library \
   Sources/BestOCRKit/Triage/TriageReport.swift \
   Sources/BestOCRKit/Fusion/ParagraphFusionBridge.swift \
+  Sources/BestOCRKit/Fusion/BestOCRDocument.swift \
   "$worker/BridgeReplay.swift" -o "$out/replay"
 for suite in paper challenge; do
   python3 "$worker/evaluate.py" --suite "$suite" --replay-tesseract --out "$out/$suite"

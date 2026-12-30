@@ -290,4 +290,31 @@ final class ParagraphFusionBridgeTests: XCTestCase, @unchecked Sendable {
             }
         }
     }
+
+    private var sampleDocument: String {
+        """
+        {"format":"bestocr.document","version":1,"pdf_page_count":6,
+         "pages":[{"page":4,"route":"text_direct","review":false,"issues":[],"blocks":[
+           {"id":"p4-b1","kind":"paragraph","text":"𠮷e\u{301}","source":"native",
+            "markup":"plain","item_index":0,"output_range":[0,3],"review_reasons":[]},
+           {"id":"p4-b2","kind":"paragraph","text":"參與者","source":"native",
+            "markup":"plain","item_index":0,"output_range":[5,8],"review_reasons":[]}]}]}
+        """
+    }
+
+    func testDocumentPreservesUnicodeScalarOffsetsAndOriginalPages() throws {
+        let doc = try JSONDecoder().decode(BestOCRDocument.self, from: Data(sampleDocument.utf8))
+        XCTAssertEqual(doc.pages[0].blocks.map(\.id), ["p4-b1", "p4-b2"])
+        XCTAssertEqual(Data(doc.markdown.utf8), Data("<!-- page 4 -->\n\n𠮷e\u{301}\n\n參與者\n".utf8))
+    }
+
+    func testDocumentRejectsInvalidVersionRangeOrBlockIdentity() {
+        let changes = [("\"version\":1", "\"version\":2"), ("p4-b2", "p4-b1"),
+                       ("[0,3]", "[0,2]"), ("\"item_index\":0", "\"item_index\":1"),
+                       ("\"pdf_page_count\":6", "\"pdf_page_count\":3")]
+        for (before, after) in changes {
+            let invalid = sampleDocument.replacingOccurrences(of: before, with: after)
+            XCTAssertThrowsError(try JSONDecoder().decode(BestOCRDocument.self, from: Data(invalid.utf8)))
+        }
+    }
 }

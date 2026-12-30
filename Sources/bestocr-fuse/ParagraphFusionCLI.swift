@@ -59,6 +59,12 @@ private struct Worker: Sendable {
         return try await call("run.py", [pdf.path, input.path] + (plan ? ["--plan"] : []))
     }
 
+    func document(_ audit: Data) async throws -> Data {
+        let input = temp.appendingPathComponent("fusion.json")
+        try audit.write(to: input, options: .withoutOverwriting)
+        return try await call("document.py", [input.path])
+    }
+
     private struct RawReceipt: Decodable {
         let engine, platform, model, runtime, quant, text: String
         let dpi: Int
@@ -147,12 +153,16 @@ struct ParagraphFusionCLI {
         } recognize: { page, _ in
             try await worker.recognize(page)
         }
-        let pages = try JSONDecoder().decode(Bridge.Response.self, from: result).pages
-        let md = pages.map { "<!-- page \($0.page) -->\n\n" + ($0.text ?? "") }.joined(separator: "\n\n")
+        let audit = try JSONDecoder().decode(Bridge.Response.self, from: result)
+        let data = try await worker.document(result)
+        let document = try JSONDecoder().decode(BestOCRDocument.self, from: data)
+        try document.validate(against: audit)
+        try Task.checkCancellation()
         try fm.createDirectory(at: dest, withIntermediateDirectories: false, attributes: permissions)
         try result.write(to: dest.appendingPathComponent("fusion.json"), options: .withoutOverwriting)
-        try Data((md + "\n").utf8).write(to: dest.appendingPathComponent("transcript.md"),
-                                         options: .withoutOverwriting)
-        print("Review pages: \(pages.filter { $0.review == true }.map(\.page))")
+        try data.write(to: dest.appendingPathComponent("document.json"), options: .withoutOverwriting)
+        try Data(document.markdown.utf8).write(to: dest.appendingPathComponent("transcript.md"),
+                                               options: .withoutOverwriting)
+        print("Review pages: \(document.pages.filter { $0.review }.map(\.page))")
     }
 }

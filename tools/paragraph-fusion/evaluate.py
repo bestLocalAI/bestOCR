@@ -12,6 +12,7 @@ from fusion import tokens
 from plain_ocr import native_rendering
 from structures import math_plain, table_rows
 from run import run, native_items
+from document import make_document, markdown
 from layout import extract
 from local_ocr import recognize, LocalError
 
@@ -155,7 +156,8 @@ def main():
             errors[name] = "Local OCR unavailable or failed"
 
     # Gold never enters plan, extraction, recognition or fusion.
-    results={name:run(pdf,dict(data,ocr=ocr))["pages"] for name,ocr in cases.items()}
+    audits={name:run(pdf,dict(data,ocr=ocr)) for name,ocr in cases.items()}
+    results={name:audit["pages"] for name,audit in audits.items()}
     gold=json.loads((folder/"gold.json").read_text())
     metrics={name:score(gold,rows,cases[name]) for name,rows in results.items()}
     selected = [p["page"] for p in plan["pages"] if p["route"]=="render_suspect_pages"]
@@ -184,9 +186,10 @@ def main():
     for name,rows in results.items():
         compare[name+"_raw"]=measure(subset,[cases[name][str(page)]["text"] for page in selected])
         compare[name+"_fused"]=measure(subset,[row["text"] for row in rows if row["page"] in selected])
-        save(name+"-fusion.json",dict(version=1,pages=rows))
-        (args.out/(name+".md")).write_text("\n\n".join(
-            f"<!-- page {p['page']} -->\n\n"+p["text"] for p in rows)+"\n")
+        document = make_document(audits[name])
+        save(name+"-fusion.json", audits[name])
+        save(name+"-document.json", document)
+        (args.out/(name+".md")).write_bytes(markdown(document).encode("utf-8"))
     metrics["suspect_only"]=compare
     save("metrics.json",metrics)
     print(json.dumps(metrics,indent=2),file=sys.__stdout__)

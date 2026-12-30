@@ -1,0 +1,182 @@
+{
+  "format": "bestocr.document",
+  "version": 1,
+  "pdf_page_count": 8,
+  "pages": [
+    {
+      "page": 2,
+      "route": "text_direct",
+      "review": false,
+      "issues": [],
+      "blocks": [
+        {
+          "id": "p2-b1",
+          "kind": "heading",
+          "text": "Appendix",
+          "markup": "plain",
+          "source": "native",
+          "item_index": 0,
+          "output_range": [
+            0,
+            8
+          ],
+          "review_reasons": []
+        },
+        {
+          "id": "p2-b2",
+          "kind": "paragraph",
+          "text": "All measures were repeated.",
+          "markup": "plain",
+          "source": "native",
+          "item_index": 1,
+          "output_range": [
+            10,
+            37
+          ],
+          "review_reasons": []
+        }
+      ]
+    },
+    {
+      "page": 4,
+      "route": "render_suspect_pages",
+      "review": true,
+      "issues": [
+        "excluded_ocr"
+      ],
+      "blocks": [
+        {
+          "id": "p4-b1",
+          "kind": "heading",
+          "text": "Results",
+          "markup": "plain",
+          "source": "native_words_ocr_layout",
+          "item_index": 0,
+          "output_range": [
+            0,
+            7
+          ],
+          "review_reasons": []
+        },
+        {
+          "id": "p4-b2",
+          "kind": "paragraph",
+          "text": "The mean score rose from 12 to 15 after practice.",
+          "markup": "plain",
+          "source": "native_words_ocr_layout",
+          "item_index": 1,
+          "output_range": [
+            9,
+            58
+          ],
+          "review_reasons": []
+        },
+        {
+          "id": "p4-b3",
+          "kind": "table",
+          "text": "<table>\n<tr><th>Time</th><th>Mean</th></tr>\n<tr><td>Pre</td><td>12</td></tr>\n<tr><td>Post</td><td>15</td></tr>\n</table>",
+          "markup": "html",
+          "source": "ocr_structure",
+          "item_index": 2,
+          "output_range": [
+            60,
+            179
+          ],
+          "review_reasons": [],
+          "cells": [
+            [
+              "Time",
+              "Mean"
+            ],
+            [
+              "Pre",
+              "12"
+            ],
+            [
+              "Post",
+              "15"
+            ]
+          ]
+        },
+        {
+          "id": "p4-b4",
+          "kind": "paragraph",
+          "text": "No participant withdrew before the last session.",
+          "markup": "plain",
+          "source": "native_fallback",
+          "item_index": 3,
+          "output_range": [
+            181,
+            229
+          ],
+          "review_reasons": [
+            "unmatched_native"
+          ]
+        }
+      ]
+    },
+    {
+      "page": 7,
+      "route": "render_suspect_pages",
+      "review": true,
+      "issues": [],
+      "blocks": [
+        {
+          "id": "p7-b1",
+          "kind": "heading",
+          "text": "Estimation",
+          "markup": "plain",
+          "source": "native_words_ocr_layout",
+          "item_index": 0,
+          "output_range": [
+            0,
+            10
+          ],
+          "review_reasons": []
+        },
+        {
+          "id": "p7-b2",
+          "kind": "paragraph",
+          "text": "We use $x_i$ for the observed score.",
+          "markup": "markdown",
+          "source": "native_words_ocr_layout",
+          "item_index": 1,
+          "output_range": [
+            12,
+            48
+          ],
+          "review_reasons": [
+            "word_conflict"
+          ]
+        },
+        {
+          "id": "p7-b3",
+          "kind": "math",
+          "text": "\\[\nz = x + 3\n\\]",
+          "markup": "latex",
+          "source": "ocr_structure",
+          "item_index": 2,
+          "output_range": [
+            50,
+            65
+          ],
+          "review_reasons": [],
+          "latex": "z = x + 3"
+        },
+        {
+          "id": "p7-b4",
+          "kind": "paragraph",
+          "text": "The sensitivity analysis retained the original labels.",
+          "markup": "plain",
+          "source": "native_words_ocr_layout",
+          "item_index": 3,
+          "output_range": [
+            67,
+            121
+          ],
+          "review_reasons": []
+        }
+      ]
+    }
+  ]
+}
